@@ -1,6 +1,10 @@
+import '@fontsource/baloo-2/500.css';
+import '@fontsource/baloo-2/700.css';
 import './style.css';
 import { play, setAmbience, toggleMute, unlockAudio, type Sound } from './audio.ts';
 import * as G from './game.ts';
+import { drawHud } from './hud.ts';
+import { recipeById } from './recipes.ts';
 import { Panel, type PanelKind } from './panels.ts';
 import { Station } from './station.ts';
 import { isTouch, setupTouch } from './touch.ts';
@@ -43,34 +47,47 @@ function save() {
 
 const station = new Station(el('station'));
 
-/** Who should be standing at the counter right now. */
-const waiting = () => (state.servedToday < G.CUSTOMERS_PER_DAY ? G.customerIndex(state) : null);
+/** Species still to be served today, the one at the counter first. */
+const queue = () =>
+  Array.from({ length: G.CUSTOMERS_PER_DAY - state.servedToday }, (_, i) => G.customerIndex({ ...state, visits: state.visits + i }));
 
-function refreshStation() {
-  station.setCustomer(waiting());
+/** Keeps the things in the station in step with the saved state. */
+function syncStation() {
   station.setEnergy(state.energy);
-  station.setDish(state.dish);
+  station.setDish(recipeById(state.dish) ?? null);
   station.setDecor(state.decor);
-  station.setGoal(G.nextStop(state));
+  station.setGoal(G.task(state).stop);
+  if (state.servedToday >= G.CUSTOMERS_PER_DAY) station.setOrder(null);
+  else {
+    const recipe = G.currentOrder(state);
+    station.setOrder({
+      recipe,
+      price: G.price(recipe),
+      customer: G.SPECIES[G.customerIndex(state)].name,
+      ingredients: recipe.needs.map((kind) => G.INGREDIENTS[kind].name),
+    });
+  }
 }
 
+function refreshStation() {
+  syncStation();
+  station.setQueue(queue());
+}
 const panel = new Panel(el('panel'), {
   state: () => state,
   changed: () => {
     const earned = G.claimAchievements(state);
     if (earned.length) say(`Thành tựu: ${earned.map((a) => `${a.name} (+${a.reward} xu)`).join(', ')}`);
     save();
-    station.setEnergy(state.energy);
-    station.setDish(state.dish);
-    station.setDecor(state.decor);
-    station.setGoal(G.nextStop(state));
-    // Sleeping brings a new first customer.
-    if (panel.kind === 'bunk') station.setCustomer(waiting());
+    syncStation();
+    // Sleeping brings a new line of ships.
+    if (panel.kind === 'bunk') station.setQueue(queue());
   },
-  served: ({ species, pay }) => {
+  served: ({ species, pay, mishap, correct }) => {
     play(pay ? 'coin' : 'warn');
-    station.react(pay ? null : G.SPECIES[species].mishap, waiting());
+    station.send(mishap ? G.SPECIES[species].mishap : null, correct, queue());
   },
+  refused: () => station.send(null, false, queue()),
   newGame: () => {
     state = G.newState();
     save();
@@ -100,7 +117,7 @@ function show(key: 'space' | 'planet', planet?: G.PlanetId) {
   setMode('trip', key === 'planet' ? planet : 'space');
   setAmbience(planet && key === 'planet' ? planet : 'space');
   messageUntil = 0;
-  status.textContent = 'Đang chuẩn bị tàu…';
+  drawHud(status, { title: 'Đang chuẩn bị tàu', chips: [], items: [] });
   loadTrips().then(
     (loaded) => mode === 'trip' && loaded.show(key, planet),
     () => {
@@ -225,13 +242,21 @@ function frame(now: number) {
   let text = '';
   if (mode === 'station') {
     station.update(dt, !panel.kind);
-    const kept = G.INGREDIENTS.map((item, i) => (state.storage[i] ? `${item.name}: ${state.storage[i]}` : '')).filter(Boolean);
-    status.textContent = [`Việc cần làm: ${G.objective(state)}`, `Ngày ${state.day}`, `${state.money} xu`, `Điện: ${state.energy}`, 'Kho', kept.join(', ') || 'Chưa có gì'].join('\n');
+    drawHud(status, {
+      chips: [
+        { icon: 'day', label: 'Ngày', value: `${state.day}` },
+        { icon: 'coin', label: 'Xu', value: `${state.money}`, tone: 'coin' },
+        { icon: 'bolt', label: 'Điện trạm', value: `${state.energy}`, fill: state.energy / 100, tone: 'power' },
+        { icon: 'guest', label: 'Khách hôm nay', value: `${state.servedToday}/${G.CUSTOMERS_PER_DAY}` },
+      ],
+      items: state.storage.map((n, kind): [number, number] => [kind, n]).filter(([, n]) => n > 0),
+      task: G.task(state).text,
+    });
     text = stationHint();
   } else {
     const scene = trips?.active();
     if (scene) {
-      status.textContent = scene.status();
+      drawHud(status, scene.status());
       text = isTouch() ? forTouch(scene.hint()) : scene.hint();
     }
   }
@@ -251,5 +276,5 @@ window.setTimeout(() => void loadTrips().catch(() => (loading = null)), 1500);
 
 // Lets the browser tests inspect the game. Removed from production builds.
 if (import.meta.env.DEV) {
-  Object.assign(window, { __star: { state: () => state, trip: () => trip, scene: () => trips?.active() ?? null } });
+  Object.assign(window, { __star: { state: () => state, trip: () => trip, scene: () => trips?.active() ?? null, panel: openPanel, undock } });
 }

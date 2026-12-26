@@ -1,5 +1,6 @@
 import * as Phaser from 'phaser';
-import { INGREDIENTS, PLANETS, capacity, isUnlocked, maxFuel, type PlanetId } from './game.ts';
+import { INGREDIENTS, PLANETS, SHIP_MODULES, canReach, capacity, maxFuel, type PlanetId } from './game.ts';
+import { tally, type Hud } from './hud.ts';
 import { makeTextures } from './textures.ts';
 import { TripScene, type Start } from './trip.ts';
 
@@ -11,7 +12,8 @@ export const PLANET_SPOTS: Record<PlanetId, { x: number; y: number }> = {
   night: { x: 1500, y: 2750 },
   ember: { x: 650, y: 2850 },
 };
-const ARROWS = ['→', '↘', '↓', '↙', '←', '↖', '↑', '↗'];
+/** How far from a distant planet its hazard reaches. */
+const HAZARD_RADIUS = 520;
 
 export class SpaceScene extends TripScene {
   private ship!: Phaser.GameObjects.Image;
@@ -20,6 +22,7 @@ export class SpaceScene extends TripScene {
   private wrecks: { sprite: Phaser.GameObjects.Image; id: number }[] = [];
   private from?: PlanetId;
   private safeUntil = 0;
+  private belts: Phaser.GameObjects.Container[] = [];
 
   constructor() {
     super('space');
@@ -42,11 +45,10 @@ export class SpaceScene extends TripScene {
     this.add.text(STATION.x, STATION.y + 150, 'Trạm STAR', { fontFamily: 'system-ui, sans-serif', fontSize: '18px', color: '#e6edf3' }).setOrigin(0.5);
     for (const planet of PLANETS) {
       const { x, y } = PLANET_SPOTS[planet.id];
-      const open = isUnlocked(this.context.state, planet.id);
-      this.add.image(x, y, `planet-${planet.id}`).setAlpha(open ? 1 : 0.35);
-      this.add.text(x, y + 185, open ? planet.name : `${planet.name} (chưa mở)`, { fontFamily: 'system-ui, sans-serif', fontSize: '18px', color: '#e6edf3' }).setOrigin(0.5);
+      this.add.image(x, y, `planet-${planet.id}`);
+      this.add.text(x, y + 185, planet.name, { fontFamily: '"Baloo 2", system-ui, sans-serif', fontSize: '20px', color: '#fff6e0' }).setOrigin(0.5);
     }
-
+    this.belts = PLANETS.filter((p) => !canReach(this.context.state, p.id)).map((p) => this.hazard(p.id));
     this.meteors = Array.from({ length: 34 }, () => {
       let x = 0;
       let y = 0;
@@ -74,6 +76,32 @@ export class SpaceScene extends TripScene {
     this.makeKeys();
   }
 
+  /** Draws what stands between the ship and a planet it is not yet fitted for. */
+  private hazard(planet: PlanetId) {
+    const { x, y } = PLANET_SPOTS[planet];
+    const ring = this.add.container(x, y);
+    if (planet === 'wind') {
+      for (let i = 0; i < 90; i++) {
+        const angle = (i / 90) * Math.PI * 2;
+        const radius = HAZARD_RADIUS - 60 + ((i * 37) % 70);
+        ring.add(this.add.image(Math.cos(angle) * radius, Math.sin(angle) * radius, 'meteor').setScale(0.35 + ((i * 13) % 10) / 20).setRotation(i));
+      }
+    } else if (planet === 'night') {
+      for (let i = 0; i < 46; i++) {
+        const angle = (i / 46) * Math.PI * 2;
+        const radius = HAZARD_RADIUS - 90 + ((i * 53) % 80);
+        ring.add(this.add.circle(Math.cos(angle) * radius, Math.sin(angle) * radius, 70 + ((i * 29) % 40), 0x6a4a9a, 0.22));
+      }
+    } else {
+      for (let i = 0; i < 4; i++) ring.add(this.add.circle(0, 0, HAZARD_RADIUS - i * 28).setStrokeStyle(16, i % 2 ? 0xffb03a : 0xe8561f, 0.4 - i * 0.07));
+      for (let i = 0; i < 40; i++) {
+        const angle = (i / 40) * Math.PI * 2;
+        ring.add(this.add.circle(Math.cos(angle) * HAZARD_RADIUS, Math.sin(angle) * HAZARD_RADIUS, 8 + (i % 4) * 4, 0xffc04a, 0.8));
+      }
+    }
+    return ring;
+  }
+
   private nearPlanet() {
     return PLANETS.find((p) => Phaser.Math.Distance.Between(this.ship.x, this.ship.y, PLANET_SPOTS[p.id].x, PLANET_SPOTS[p.id].y) < 210);
   }
@@ -87,25 +115,32 @@ export class SpaceScene extends TripScene {
     if (this.nearStation()) return this.context.dock();
     const planet = this.nearPlanet();
     if (!planet) return;
-    if (isUnlocked(this.context.state, planet.id)) this.context.land(planet.id);
-    else this.warn(`${planet.name} chưa mở. Phục vụ đủ ${planet.unlockAt} khách để biết đường đáp.`);
+    if (canReach(this.context.state, planet.id)) this.context.land(planet.id);
   }
 
-  status() {
+  status(): Hud {
     const { state, trip } = this.context;
-    const bearing = (name: string, x: number, y: number) => {
-      const angle = Phaser.Math.Angle.Between(this.ship.x, this.ship.y, x, y);
-      const arrow = ARROWS[(Math.round(angle / (Math.PI / 4)) + 8) % 8];
-      return `${arrow} ${name} ${Math.round(Phaser.Math.Distance.Between(this.ship.x, this.ship.y, x, y) / 10)}`;
+    const bearing = (name: string, color: number, x: number, y: number, blocked: boolean) => ({
+      name,
+      color,
+      blocked,
+      // Rounded so the read-out is not rebuilt on every frame.
+      angle: Math.round(Phaser.Math.Angle.Between(this.ship.x, this.ship.y, x, y) * 10) / 10,
+      distance: Math.round(Phaser.Math.Distance.Between(this.ship.x, this.ship.y, x, y) / 10),
+    });
+    return {
+      chips: [
+        { icon: 'fuel', label: 'Nhiên liệu', value: `${Math.ceil(state.fuel)}`, fill: state.fuel / maxFuel(state), tone: 'power' },
+        { icon: 'bag', label: 'Túi mẫu', value: `${trip.cargo.length}/${capacity(state)}` },
+        { icon: 'coin', label: 'Xu', value: `${state.money}`, tone: 'coin' },
+      ],
+      items: tally(trip.cargo),
+      bearings: [
+        bearing('Trạm', 0xe6edf3, STATION.x, STATION.y, false),
+        ...PLANETS.map((p) => bearing(p.name, p.color, PLANET_SPOTS[p.id].x, PLANET_SPOTS[p.id].y, !canReach(state, p.id))),
+      ],
     };
-    return [
-      `Nhiên liệu: ${Math.ceil(state.fuel)}/${maxFuel(state)}`,
-      `Khoang: ${trip.cargo.length}/${capacity(state)}`,
-      bearing('Trạm', STATION.x, STATION.y),
-      ...PLANETS.filter((p) => isUnlocked(state, p.id)).map((p) => bearing(p.name, PLANET_SPOTS[p.id].x, PLANET_SPOTS[p.id].y)),
-    ].join('\n');
   }
-
   hint() {
     if (this.warning) return this.warning;
     if (this.nearStation()) return 'E: cập bến trạm';
@@ -150,6 +185,20 @@ export class SpaceScene extends TripScene {
       return false;
     });
 
+    for (const belt of this.belts) belt.rotation += dt * 0.05;
+    // Without the right module the hazard throws the ship back out.
+    PLANETS.forEach((planet, i) => {
+      if (canReach(state, planet.id)) return;
+      const { x, y } = PLANET_SPOTS[planet.id];
+      const away = new Phaser.Math.Vector2(this.ship.x - x, this.ship.y - y);
+      if (away.length() >= HAZARD_RADIUS) return;
+      this.velocity.copy(away.setLength(260));
+      state.fuel = Math.max(0, state.fuel - 6 * dt);
+      this.cameras.main.shake(100, 0.004);
+      const module = SHIP_MODULES[i - 1];
+      this.warn(`${module.hazard}: cần ${module.name} để đi tiếp`, time);
+    });
+
     this.fadeWarning(time);
     if (state.fuel <= 0) this.context.fail('Cạn nhiên liệu, trạm phải kéo tàu về');
   }
@@ -160,7 +209,7 @@ export class SpaceScene extends TripScene {
     state.money += 12;
     state.fuel = Math.min(maxFuel(state), state.fuel + 15);
     let found = '';
-    const open = INGREDIENTS.map((_, i) => i).filter((i) => !INGREDIENTS[i].rare && isUnlocked(state, INGREDIENTS[i].planet));
+    const open = INGREDIENTS.map((_, i) => i).filter((i) => !INGREDIENTS[i].rare && canReach(state, INGREDIENTS[i].planet));
     if (trip.cargo.length < capacity(state)) {
       const kind = Phaser.Math.RND.pick(open);
       trip.cargo.push(kind);

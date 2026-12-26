@@ -1,6 +1,7 @@
 import * as Phaser from 'phaser';
 import type { PlanetId, State } from './game.ts';
 import type { Sound } from './audio.ts';
+import type { Hud } from './hud.ts';
 
 /** What the player is carrying between undocking and docking. */
 export interface Trip {
@@ -67,7 +68,7 @@ export abstract class TripScene extends Phaser.Scene {
     if (time > this.warningUntil) this.warning = '';
   }
 
-  abstract status(): string;
+  abstract status(): Hud;
   abstract hint(): string;
   abstract press(code: string): void;
 }

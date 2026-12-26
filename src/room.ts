@@ -130,7 +130,7 @@ export function dressRoom(scene: THREE.Scene): (time: number) => void {
   const glow = (color: number) => new THREE.MeshBasicMaterial({ color });
 
   const shadow = shadowMaterial();
-  const shadows = [[-6.8, -2, 2.4, 4], [6.8, -2, 2.4, 4], [-6.6, 4, 2.6, 2.6], [6.8, 4, 2.6, 3.8], [0, 5.2, 6.4, 2.2], [-1.6, 4.2, 1, 1], [0, 4.2, 1, 1], [1.6, 4.2, 1, 1]];
+  const shadows = [[-6.8, -2, 2.4, 4], [6.8, -2, 2.4, 4], [-6.6, 4, 2.6, 2.6], [6.8, 4, 2.6, 3.8], [0, 12.5, 8, 2.2]];
   for (const [x, z, w, d] of shadows) add(new THREE.PlaneGeometry(w, d), shadow, x, 0.012, z).rotation.x = -Math.PI / 2;
 
   // Windows onto space.
@@ -188,22 +188,6 @@ export function dressRoom(scene: THREE.Scene): (time: number) => void {
   box(1.46, 0.06, 1.5, 0x8a3f4f, 6.8, 0.7, 3.5);
   box(0.4, 0.05, 1, 0x6b5a48, 7.75, 1.7, 4.4);
   add(new THREE.SphereGeometry(0.13, 12, 8), glow(0xffd08a), 7.7, 1.86, 4.7);
-
-  // Counter front and the lamps above it.
-  for (let x = -2; x <= 2; x += 0.5) box(0.06, 0.9, 0.03, 0x5a4630, x, 0.52, 4.79);
-  for (const x of [-1.5, 1.5]) {
-    cylinder(0.012, 0.9, 0x2f3b48, x, 3.55, 5.2);
-    add(new THREE.ConeGeometry(0.28, 0.22, 16, 1, true), new THREE.MeshLambertMaterial({ color: 0xb96f45, side: THREE.DoubleSide }), x, 3.05, 5.2);
-    add(new THREE.SphereGeometry(0.08, 10, 8), glow(0xfff0d6), x, 2.97, 5.2);
-  }
-  // Shelf of bottles behind the customer.
-  box(5, 0.08, 0.35, 0x6b5a48, 0, 2.05, 7.75);
-  [0x8ee6a8, 0xf2b84b, 0xc9a2f0, 0x7fd8ff, 0xf08a8a].forEach((color, i) => {
-    for (const x of [-2.1 + i * 0.28, 0.8 + i * 0.28]) {
-      cylinder(0.09, 0.34, color, x, 2.26, 7.75);
-      cylinder(0.035, 0.14, 0xdfe6ee, x, 2.5, 7.75);
-    }
-  });
 
   return (time) => {
     bars.forEach((bar, i) => (bar.scale.y = 0.15 + Math.abs(Math.sin(time * 1.7 + i * 0.8)) * 0.7));

@@ -1,6 +1,7 @@
 // Low-poly models for the station, built from basic shapes.
 import * as THREE from 'three';
-import { INGREDIENTS, SPECIES, type Dish } from './game.ts';
+import { INGREDIENTS, SPECIES } from './game.ts';
+import type { Recipe } from './recipes.ts';
 
 function part(group: THREE.Group, geometry: THREE.BufferGeometry, material: THREE.Material | number, x: number, y: number, z: number) {
   const mesh = new THREE.Mesh(geometry, typeof material === 'number' ? new THREE.MeshLambertMaterial({ color: material }) : material);
@@ -70,51 +71,56 @@ export function customerModel(species: number, skin: THREE.MeshLambertMaterial):
   return g;
 }
 
-/** A bowl whose two toppings take the colours of the ingredients. */
-export function dishModel([a, b]: Dish): THREE.Group {
+/** A serving of the recipe: its vessel, topped in the colours of what went into it. */
+export function dishModel({ needs, vessel }: Recipe): THREE.Group {
   const g = new THREE.Group();
-  part(g, new THREE.CylinderGeometry(0.3, 0.17, 0.18, 20), 0xdfe6ee, 0, 0.09, 0);
-  part(g, new THREE.CylinderGeometry(0.27, 0.27, 0.02, 20), 0x8a5a36, 0, 0.19, 0);
-  [a, a, a, b, b, b].forEach((kind, i) => {
+  const tall = vessel === 'cup' || vessel === 'sundae';
+  if (vessel === 'bowl') part(g, new THREE.CylinderGeometry(0.3, 0.17, 0.18, 20), 0xdfe6ee, 0, 0.09, 0);
+  else if (tall) part(g, new THREE.CylinderGeometry(0.19, 0.12, 0.34, 20), 0xbfd4e6, 0, 0.17, 0);
+  else part(g, new THREE.CylinderGeometry(0.34, 0.26, 0.05, 24), 0xdfe6ee, 0, 0.03, 0);
+  const top = tall ? 0.38 : vessel === 'bowl' ? 0.21 : 0.11;
+  for (let i = 0; i < 6; i++) {
     const angle = (i / 6) * Math.PI * 2;
-    part(g, new THREE.SphereGeometry(0.065, 10, 8), INGREDIENTS[kind].color, Math.cos(angle) * 0.14, 0.22, Math.sin(angle) * 0.14);
-  });
+    const spread = tall ? 0.09 : 0.14;
+    const color = INGREDIENTS[needs[i % needs.length]].color;
+    part(g, new THREE.SphereGeometry(vessel === 'bun' ? 0.1 : 0.065, 10, 8), color, Math.cos(angle) * spread, top, Math.sin(angle) * spread);
+  }
+  if (vessel === 'bun') part(g, new THREE.SphereGeometry(0.2, 16, 12), 0xf1dcae, 0, 0.16, 0).scale.y = 0.7;
   return g;
 }
-
 export function decorModel(id: string): THREE.Group {
   const g = new THREE.Group();
   const glow = (color: number) => new THREE.MeshBasicMaterial({ color });
   if (id === 'rug') {
-    part(g, new THREE.BoxGeometry(4.4, 0.02, 2.2), 0x8a3f4f, 0, 0.02, 3.2);
-    part(g, new THREE.BoxGeometry(3.6, 0.02, 1.5), 0xd9a066, 0, 0.03, 3.2);
-    part(g, new THREE.BoxGeometry(2.8, 0.02, 0.9), 0x8a3f4f, 0, 0.04, 3.2);
+    part(g, new THREE.BoxGeometry(4.4, 0.02, 2.2), 0x8a3f4f, 0, 0.02, 10.4);
+    part(g, new THREE.BoxGeometry(3.6, 0.02, 1.5), 0xd9a066, 0, 0.03, 10.4);
+    part(g, new THREE.BoxGeometry(2.8, 0.02, 0.9), 0x8a3f4f, 0, 0.04, 10.4);
   } else if (id === 'plant') {
-    for (const x of [-3.4, 3.4]) {
-      part(g, new THREE.CylinderGeometry(0.32, 0.24, 0.5, 12), 0xa85f3c, x, 0.25, 5.4);
+    for (const x of [-5.2, 5.2]) {
+      part(g, new THREE.CylinderGeometry(0.32, 0.24, 0.5, 12), 0xa85f3c, x, 0.25, 11.8);
       for (let i = 0; i < 7; i++) {
         const angle = (i / 7) * Math.PI * 2;
-        const leaf = part(g, new THREE.ConeGeometry(0.1, 0.9, 6), 0x5fae7a, x + Math.cos(angle) * 0.16, 0.85, 5.4 + Math.sin(angle) * 0.16);
+        const leaf = part(g, new THREE.ConeGeometry(0.1, 0.9, 6), 0x5fae7a, x + Math.cos(angle) * 0.16, 0.85, 11.8 + Math.sin(angle) * 0.16);
         leaf.rotation.set(Math.sin(angle) * 0.45, 0, -Math.cos(angle) * 0.45);
       }
     }
   } else if (id === 'lantern') {
     for (const [i, x] of [-1.8, 0, 1.8].entries()) {
-      part(g, new THREE.CylinderGeometry(0.01, 0.01, 0.8, 4), 0x2f3b48, x, 3.7, 4.9);
-      part(g, new THREE.SphereGeometry(0.24, 16, 12), glow([0xff9a62, 0xffd08a, 0xff9a62][i]), x, 3.2, 4.9).scale.y = 1.2;
+      part(g, new THREE.CylinderGeometry(0.01, 0.01, 0.8, 4), 0x2f3b48, x, 3.7, 10.8);
+      part(g, new THREE.SphereGeometry(0.24, 16, 12), glow([0xff9a62, 0xffd08a, 0xff9a62][i]), x, 3.2, 10.8).scale.y = 1.2;
     }
     const light = new THREE.PointLight(0xffc890, 3, 6);
-    light.position.set(0, 3, 4.6);
+    light.position.set(0, 3, 10.5);
     g.add(light);
   } else if (id === 'jukebox') {
-    part(g, new THREE.BoxGeometry(0.9, 1.5, 0.6), 0x7a3f58, -3.6, 0.75, 7.5);
-    part(g, new THREE.CylinderGeometry(0.45, 0.45, 0.6, 20, 1, false, 0, Math.PI), 0x7a3f58, -3.6, 1.5, 7.5).rotation.set(0, Math.PI / 2, Math.PI / 2);
-    part(g, new THREE.BoxGeometry(0.6, 0.35, 0.02), glow(0xffd08a), -3.6, 1.25, 7.19);
+    part(g, new THREE.BoxGeometry(0.9, 1.5, 0.6), 0x7a3f58, -5.3, 0.75, 14.8);
+    part(g, new THREE.CylinderGeometry(0.45, 0.45, 0.6, 20, 1, false, 0, Math.PI), 0x7a3f58, -5.3, 1.5, 14.8).rotation.set(0, Math.PI / 2, Math.PI / 2);
+    part(g, new THREE.BoxGeometry(0.6, 0.35, 0.02), glow(0xffd08a), -5.3, 1.25, 14.49);
   } else {
-    part(g, new THREE.BoxGeometry(1.8, 0.8, 0.7), 0x56616e, 3.6, 0.4, 7.4);
-    part(g, new THREE.BoxGeometry(1.7, 0.9, 0.6), new THREE.MeshLambertMaterial({ color: 0x6fc7e8, transparent: true, opacity: 0.35 }), 3.6, 1.26, 7.4);
+    part(g, new THREE.BoxGeometry(1.8, 0.8, 0.7), 0x56616e, 4.9, 0.4, 14.8);
+    part(g, new THREE.BoxGeometry(1.7, 0.9, 0.6), new THREE.MeshLambertMaterial({ color: 0x6fc7e8, transparent: true, opacity: 0.35 }), 4.9, 1.26, 14.8);
     for (let i = 0; i < 5; i++) {
-      part(g, new THREE.ConeGeometry(0.07, 0.2, 6), [0xf2b84b, 0xf08a8a, 0x8ee6a8][i % 3], 3 + i * 0.3, 1.05 + (i % 3) * 0.18, 7.4).rotation.z = Math.PI / 2;
+      part(g, new THREE.ConeGeometry(0.07, 0.2, 6), [0xf2b84b, 0xf08a8a, 0x8ee6a8][i % 3], 4.3 + i * 0.3, 1.05 + (i % 3) * 0.18, 14.8).rotation.z = Math.PI / 2;
     }
   }
   return g;

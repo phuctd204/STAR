@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import { PointerLockControls } from 'three/addons/controls/PointerLockControls.js';
-import type { Dish, Mishap } from './game.ts';
-import { customerModel, decorModel, dishModel } from './models.ts';
+import { Bay, type OrderCard } from './bay.ts';
+import type { Mishap } from './game.ts';
+import { decorModel } from './models.ts';
+import type { Recipe } from './recipes.ts';
 import { ceilingMaterial, dressRoom, floorMaterial, wallMaterial } from './room.ts';
 import { settings } from './settings.ts';
 
@@ -16,6 +18,14 @@ const SOLIDS = [
   [-6.6, 4, 0.95, 0.95],
   [6.8, 4, 0.95, 1.5],
 ];
+
+/** The floor the player may stand on: the main room, the doorway and the near side of the bay. */
+function walkable(x: number, z: number) {
+  const room = Math.abs(x) <= 7.4 && z <= 7.4 && z >= (Math.abs(x) < 1.6 ? -6.7 : -7.4);
+  const doorway = Math.abs(x) <= 0.85 && z >= 7.2 && z <= 8.9;
+  const bay = Math.abs(x) <= 5.4 && z >= 8.6 && z <= 10.7;
+  return room || doorway || bay;
+}
 
 export type SpotId = 'airlock' | 'lab' | 'kitchen' | 'counter' | 'generator' | 'bunk' | 'board';
 
@@ -32,17 +42,12 @@ export class Station {
   private controls: PointerLockControls;
   private keys = new Set<string>();
   private spots: Spot[] = [];
-  private customer = new THREE.Group();
-  private dish = new THREE.Group();
+  private bay!: Bay;
   private decor = new Map<string, THREE.Group>();
-  private skin = new THREE.MeshLambertMaterial();
   private steam: THREE.Mesh[] = [];
   private hologram!: THREE.Mesh;
   private core!: THREE.Mesh;
   private corePower = new THREE.PointLight(0x7fd8ff, 4, 8);
-  private upcoming: number | null = null;
-  private reaction = 0;
-  private mishap: Mishap | null = null;
   private time = 0;
   private animateRoom: (time: number) => void = () => {};
   private marker = new THREE.Mesh(new THREE.OctahedronGeometry(0.16), new THREE.MeshBasicMaterial({ color: 0xffd25e, depthTest: false, transparent: true }));
@@ -107,15 +112,15 @@ export class Station {
     canvas.width = 512;
     canvas.height = 96;
     const context = canvas.getContext('2d')!;
-    context.font = '500 46px system-ui, sans-serif';
+    context.font = '700 46px system-ui, sans-serif';
     context.textAlign = 'center';
     context.textBaseline = 'middle';
-    const width = context.measureText(text).width + 56;
-    context.fillStyle = '#0b1016d9';
-    context.beginPath();
-    context.roundRect(256 - width / 2, 10, width, 76, 16);
-    context.fill();
-    context.fillStyle = '#e6edf3';
+    // An outline keeps the words readable on any wall without a box behind them.
+    context.lineJoin = 'round';
+    context.lineWidth = 9;
+    context.strokeStyle = '#05070fd9';
+    context.strokeText(text, 256, 48);
+    context.fillStyle = '#fff6e0';
     context.fillText(text, 256, 48);
     const texture = new THREE.CanvasTexture(canvas);
     texture.colorSpace = THREE.SRGBColorSpace;
@@ -147,13 +152,19 @@ export class Station {
     const walls = wallMaterial('#667384');
     const sides = wallMaterial('#5b6776');
     for (const side of [-1, 1]) {
-      this.add(new THREE.BoxGeometry(size, 4, 0.2), walls, 0, 2, side * HALF_ROOM);
       // Turned instead of built thin along x, so the wall texture runs the right way.
       this.add(new THREE.BoxGeometry(size, 4, 0.2), sides, side * HALF_ROOM, 2, 0).rotation.y = Math.PI / 2;
       this.cylinder(0.12, size, 0x6b7785, side * 7.7, 3.6, 0).rotation.x = Math.PI / 2;
       for (const x of [-7.8, 7.8]) this.box(0.4, 4, 0.4, 0x6b7785, x, 2, side * 7.8);
     }
-    this.animateRoom = dressRoom(this.scene);
+    this.add(new THREE.BoxGeometry(size, 4, 0.2), walls, 0, 2, -HALF_ROOM);
+    // The wall behind has a doorway through to the serving bay.
+    for (const x of [-4.6, 4.6]) this.add(new THREE.BoxGeometry(6.8, 4, 0.2), walls, x, 2, HALF_ROOM);
+    this.box(2.4, 1, 0.2, 0x56616e, 0, 3.5, HALF_ROOM);
+    for (const x of [-1.3, 1.3]) this.box(0.25, 3, 0.4, 0xb96f45, x, 1.5, HALF_ROOM);
+    this.box(2.85, 0.2, 0.4, 0xb96f45, 0, 3.05, HALF_ROOM);
+    this.label('Khoang phục vụ', 0, 3.45, 7.65);
+    this.bay = new Bay(this.scene);    this.animateRoom = dressRoom(this.scene);
     this.marker.renderOrder = 10;
     this.marker.visible = false;
     this.scene.add(this.marker);
@@ -209,43 +220,29 @@ export class Station {
     for (const [y, z, c] of [[2.2, 0.6, 0xdfe6ee], [1.7, 1.1, 0xf2b84b], [2.1, 1.7, 0x8ee6a8], [1.5, 1.8, 0xdfe6ee]]) this.box(0.02, 0.4, 0.34, c, -7.77, y, z);
     this.spot('board', 'Bảng tin', -7.4, 1.2, 3);
 
-    // Counter, stools and the current customer.
-    this.box(4.6, 1.05, 0.8, 0x7a5f43, 0, 0.53, 5.2);
-    this.box(4.8, 0.1, 1, 0xb48d62, 0, 1.11, 5.2);
-    for (const x of [-1.6, 0, 1.6]) {
-      this.cylinder(0.06, 0.6, 0x6b7785, x, 0.3, 4.2);
-      this.cylinder(0.28, 0.1, 0xa85f3c, x, 0.64, 4.2);
-    }
-    this.spots.push({ id: 'counter', label: 'Quầy phục vụ', position: new THREE.Vector3(0, EYE_HEIGHT, 4.6) });
-    this.label('Quầy phục vụ', 0, 2.8, 5.2);
-    this.markerHeight.set('counter', 3.2);
-
-    this.customer.position.set(0, 0, 6.3);
-    this.dish.position.set(0.7, 1.16, 5.1);
-    this.dish.scale.setScalar(0.7);
-    this.scene.add(this.dish);
-    this.scene.add(this.customer);
+    this.spots.push({ id: 'counter', label: 'Quầy phục vụ', position: new THREE.Vector3(0, EYE_HEIGHT, 11) });
+    this.label('Quầy phục vụ', 0, 3.05, 12.3);
+    this.markerHeight.set('counter', 3.45);
   }
 
-  /** Shows who is waiting at the counter, or nobody once the shop has closed. */
-  setCustomer(species: number | null) {
-    this.reaction = 0;
-    this.mishap = null;
-    this.customer.visible = species !== null;
-    if (species === null) return;
-    this.customer.position.y = 0;
-    this.customer.rotation.y = 0;
-    this.customer.scale.setScalar(species === 0 ? 0.9 : 1);
-    this.customer.clear();
-    this.customer.add(customerModel(species, this.skin));
+  /** The species still to be served today, the one at the counter first. */
+  setQueue(queue: number[]) {
+    this.bay.setQueue(queue);
   }
 
-  /** Puts the cooked bowl on the counter, or clears it. */
-  setDish(dish: Dish | null) {
-    this.dish.clear();
-    if (dish) this.dish.add(dishModel(dish));
+  setOrder(order: OrderCard | null) {
+    this.bay.setOrder(order);
   }
 
+  /** Puts the cooked dish on the counter, or clears it. */
+  setDish(recipe: Recipe | null) {
+    this.bay.setDish(recipe);
+  }
+
+  /** The customer leaves, with the dish if they took it, and the next ship moves up. */
+  send(mishap: Mishap | null, takesDish: boolean, queue: number[]) {
+    this.bay.send(mishap, takesDish, queue);
+  }
   /** Shows every decoration the player owns. */
   setDecor(owned: string[]) {
     for (const [id, model] of this.decor) model.visible = owned.includes(id);
@@ -257,21 +254,10 @@ export class Station {
     }
   }
 
-  /** Shows how the last dish went down, then lets the next customer in. */
-  react(mishap: Mishap | null, next: number | null) {
-    this.reaction = 2.5;
-    this.mishap = mishap;
-    this.upcoming = next;
-    if (mishap === 'purple') this.skin.color.setHex(0x9b5fd0);
-    if (mishap === 'shrink') this.customer.scale.multiplyScalar(0.5);
-    if (mishap === 'grow') this.customer.scale.multiplyScalar(1.5);
-  }
-
-  /** Turns the player to look at the customer. */
+  /** Turns the player to look across the counter. */
   faceCustomer() {
-    this.camera.lookAt(this.customer.position.x, 1.4, this.customer.position.z);
+    this.camera.lookAt(this.bay.focus);
   }
-
   /** Floats a marker over the place the current task needs. */
   setGoal(id: SpotId | null) {
     this.goal = id;
@@ -314,39 +300,28 @@ export class Station {
       this.marker.rotation.y += dt * 2;
       this.marker.position.y = this.markerHeight.get(this.goal)! + Math.sin(this.time * 3) * 0.08;
     }
-    if (this.reaction <= 0) {
-      // The customer watches the player and breathes while waiting.
-      const { x, z } = this.camera.position;
-      this.customer.rotation.y = Math.atan2(this.customer.position.x - x, this.customer.position.z - z);
-      this.customer.position.y = Math.sin(this.time * 2.2) * 0.02;
-    }
+    this.bay.update(dt, this.camera.position);
     this.hologram.rotation.y += dt;
     this.hologram.rotation.x += dt * 0.4;
-    this.customer.rotation.z = Math.sin(this.time * 1.6) * 0.025;
     this.steam.forEach((puff, i) => {
       puff.position.y = 1.7 + ((this.time * 0.4 + i / 3) % 1) * 1.1;
     });
-    if (this.reaction > 0) {
-      this.reaction -= dt;
-      if (this.mishap === 'float') this.customer.position.y += dt * 0.7;
-      if (this.mishap === 'spin') this.customer.rotation.y += dt * 14;
-      if (this.reaction <= 0) this.setCustomer(this.upcoming);
-    }
     if (!canMove) this.keys.clear();
     const axis = (plus: string, minus: string) => Number(this.keys.has(plus)) - Number(this.keys.has(minus));
     const forward = axis('KeyW', 'KeyS');
     const right = axis('KeyD', 'KeyA');
     const length = Math.hypot(forward, right);
     if (length > 0) {
+      const p = this.camera.position;
+      const { x, z } = p;
       this.controls.moveForward((forward / length) * SPEED * dt);
       this.controls.moveRight((right / length) * SPEED * dt);
-      const limit = HALF_ROOM - 0.6;
-      const p = this.camera.position;
-      p.x = THREE.MathUtils.clamp(p.x, -limit, limit);
-      // The counter keeps the player on their own side of it.
-      // Stop short of the airlock door so it does not fill the whole view.
-      p.z = THREE.MathUtils.clamp(p.z, Math.abs(p.x) < 1.6 ? -6.7 : -limit, Math.abs(p.x) < 2.8 ? 4.4 : limit);
-      for (const [x, z, halfW, halfD] of SOLIDS) {
+      // Slide along whichever direction is still open.
+      if (!walkable(p.x, p.z)) {
+        if (walkable(p.x, z)) p.z = z;
+        else if (walkable(x, p.z)) p.x = x;
+        else p.set(x, p.y, z);
+      }      for (const [x, z, halfW, halfD] of SOLIDS) {
         const dx = p.x - x;
         const dz = p.z - z;
         const overX = halfW - Math.abs(dx);

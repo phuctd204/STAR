@@ -2,6 +2,7 @@ import * as Phaser from 'phaser';
 import { animate, type Animated } from './art.ts';
 import { BOSS_HEALTH, Boss } from './boss.ts';
 import { INGREDIENTS, PLANETS, capacity, defeatBoss, maxHealth, maxOxygen, pulseCooldown, rareOf, type PlanetId } from './game.ts';
+import { tally, type Chip, type Hud } from './hud.ts';
 import { Scenery } from './scenery.ts';
 import { makeTextures } from './textures.ts';
 import { TripScene, type Start } from './trip.ts';
@@ -296,29 +297,25 @@ export class PlanetScene extends TripScene {
     }
   }
 
-  status() {
+  status(): Hud {
     const { state, trip } = this.context;
-    const counts = INGREDIENTS.map((item, kind) => {
-      const n = trip.cargo.filter((k) => k === kind).length;
-      return n ? `${item.name}: ${n}` : '';
-    }).filter(Boolean);
-    const boss = this.boss?.engaged(this.player) ? `Trùm: ${'●'.repeat(this.boss.health)}${'○'.repeat(BOSS_HEALTH - this.boss.health)}` : '';
-    return [
-      PLANETS.find((p) => p.id === this.planet)!.name,
-      boss,
-      `Máu: ${Math.ceil(trip.health)}/${maxHealth(state)}`,
-      `Dưỡng khí: ${Math.ceil(this.oxygen)}`,
-      this.planet === 'ocean' ? `Độ sâu: ${Math.max(0, Math.round((this.player.y - this.pad.y) / 10))} m` : '',
-      this.planet === 'night' ? `Pin đèn: ${Math.ceil(this.battery)}` : '',
-      this.volcano ? `Nhiệt: ${Math.ceil(this.volcano.heat)}/100` : '',
-      this.time.now < this.pulseReadyAt ? `Xung: còn ${Math.ceil((this.pulseReadyAt - this.time.now) / 1000)} giây` : 'Xung: sẵn sàng (R)',
-      `Khoang: ${trip.cargo.length}/${capacity(state)}`,
-      counts.join(', '),
-    ]
-      .filter(Boolean)
-      .join('\n');
+    const wait = Math.ceil((this.pulseReadyAt - this.time.now) / 1000);
+    const chips: Chip[] = [
+      { icon: 'heart', label: 'Máu', value: `${Math.ceil(trip.health)}`, fill: trip.health / maxHealth(state), tone: 'bad' },
+      { icon: 'air', label: 'Dưỡng khí', value: `${Math.ceil(this.oxygen)}`, fill: this.oxygen / maxOxygen(state), tone: 'air' },
+      { icon: 'pulse', label: 'Xung đuổi thú (R)', value: wait > 0 ? `${wait}s` : 'R' },
+      { icon: 'bag', label: 'Túi mẫu', value: `${trip.cargo.length}/${capacity(state)}` },
+    ];
+    if (this.planet === 'ocean') chips.push({ icon: 'depth', label: 'Độ sâu', value: `${Math.max(0, Math.round((this.player.y - this.pad.y) / 10))} m` });
+    if (this.planet === 'night') chips.push({ icon: 'lamp', label: 'Pin đèn', value: `${Math.ceil(this.battery)}`, fill: this.battery / 100, tone: 'power' });
+    if (this.volcano) chips.push({ icon: 'heat', label: 'Nhiệt', value: `${Math.ceil(this.volcano.heat)}`, fill: this.volcano.heat / 100, tone: 'bad' });
+    return {
+      title: PLANETS.find((p) => p.id === this.planet)!.name,
+      chips,
+      boss: this.boss?.engaged(this.player) ? { health: this.boss.health, max: BOSS_HEALTH } : undefined,
+      items: tally(trip.cargo),
+    };
   }
-
   hint() {
     if (this.warning) return this.warning;
     if (this.boss?.tired && this.boss.engaged(this.player)) return 'Nó đuối sức, phát xung ngay (R)';
