@@ -48,20 +48,23 @@ Sinh vật trên các hành tinh đang biến đổi bất thường. Thực kh�
 - Đồ họa low-poly và tài nguyên giấy phép CC0 trong giai đoạn đầu.
 - Lưu game trên trình duyệt, chơi đơn.
 
-## Hiện trạng (v0.2)
+## Hiện trạng (v0.3)
 Khung tính năng đã chơi được từ đầu đến đoạn kết.
 
 | Phần | Đã có |
 |---|---|
-| Trạm 3D | Cửa khoang, bàn phân tích, bếp, quầy, máy phát, giường |
+| Trạm 3D | Cửa khoang, bàn phân tích, bếp, quầy, máy phát, giường, bảng tin, đồ trang trí |
 | Vũ trụ | Lái tàu, nhiên liệu, thiên thạch, xác tàu |
-| Hành tinh | Thủy Lam (bơi), Phong Nguyên (nhảy, gió, vực), Dạ Vọng (đèn, pin) |
-| Kinh tế | 11 nguyên liệu, 5 tính chất, 4 giống khách, 3 khách mỗi ngày, 4 loại nâng cấp |
+| Hành tinh | Thủy Lam (bơi), Phong Nguyên (nhảy, gió, vực), Dạ Vọng (đèn, pin), Hỏa Diệm (dung nham, mạch lửa, nhiệt) |
+| Kinh tế | 14 nguyên liệu, 6 tính chất, 5 giống khách, 3 khách mỗi ngày, 5 loại nâng cấp, đơn giao hằng ngày |
+| Nấu ăn | Canh lửa để món cháy, vừa chín hoặc hoàn hảo |
+| Gắn bó | Tim và chuyện riêng của từng giống khách, 9 thành tựu |
+| Công cụ | Xung đuổi thú |
 | Sinh tồn | Máu, dưỡng khí, điện trạm, mẫu hỏng qua đêm, mất một nửa đồ khi gục |
 | Cốt truyện | 6 manh mối và một đoạn kết |
 | Khác | Lưu game, sổ trạm, hướng dẫn, âm thanh |
 
-Mở hành tinh theo số khách đã phục vụ: Phong Nguyên ở 3, Dạ Vọng ở 7.
+Mở hành tinh theo số khách đã phục vụ: Phong Nguyên ở 3, Dạ Vọng ở 7, Hỏa Diệm ở 12.
 
 ## Chưa làm
 - Cân bằng độ khó và giá theo nhận xét chơi thử.

@@ -91,7 +91,42 @@ button:disabled {
   cursor: default;
 }
 
+.heat {
+  position: relative;
+  height: 24px;
+  margin: 16px 0;
+  border-radius: 8px;
+  background: #2a2320;
+}
+
+.heat b,
+.heat em,
+.heat i {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+}
+
+.heat b {
+  left: 28%;
+  width: 44%;
+  background: #6b5230;
+}
+
+.heat em {
+  left: 43%;
+  width: 14%;
+  background: #c9914a;
+}
+
+.heat i {
+  width: 4px;
+  margin-left: -2px;
+  background: #f5f5f5;
+}
+
 #status {
+  max-width: 280px;
   top: 16px;
   left: 16px;
 }

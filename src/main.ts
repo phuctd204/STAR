@@ -1,6 +1,6 @@
 import * as Phaser from 'phaser';
 import './style.css';
-import { play, toggleMute, type Sound } from './audio.ts';
+import { play, setAmbience, toggleMute, type Sound } from './audio.ts';
 import * as G from './game.ts';
 import { Panel, type PanelKind } from './panels.ts';
 import { PlanetScene } from './planet.ts';
@@ -50,13 +50,19 @@ const waiting = () => (state.servedToday < G.CUSTOMERS_PER_DAY ? G.customerIndex
 function refreshStation() {
   station.setCustomer(waiting());
   station.setEnergy(state.energy);
+  station.setDish(state.dish);
+  station.setDecor(state.decor);
 }
 
 const panel = new Panel(el('panel'), {
   state: () => state,
   changed: () => {
+    const earned = G.claimAchievements(state);
+    if (earned.length) say(`Thành tựu: ${earned.map((a) => `${a.name} (+${a.reward} xu)`).join(', ')}`);
     save();
     station.setEnergy(state.energy);
+    station.setDish(state.dish);
+    station.setDecor(state.decor);
     // Sleeping brings a new first customer.
     if (panel.kind === 'bunk') station.setCustomer(waiting());
   },
@@ -103,6 +109,7 @@ function setMode(next: typeof mode) {
 
 function show(key: typeof current, planet?: G.PlanetId) {
   setMode('trip');
+  setAmbience(planet && key === 'planet' ? planet : 'space');
   messageUntil = 0;
   const start = () => {
     game.loop.wake();
@@ -127,6 +134,7 @@ function returnToStation(text: string) {
   // Phaser applies the stop on its next step, so sleep only after that.
   window.setTimeout(() => mode === 'station' && game.loop.sleep(), 100);
   setMode('station');
+  setAmbience('station');
   refreshStation();
   save();
   say(text);
@@ -181,7 +189,8 @@ window.addEventListener('keydown', (e) => {
   if (e.repeat) return;
   if (e.code === 'KeyM') return say(toggleMute() ? 'Đã tắt tiếng' : 'Đã bật tiếng', 1500);
   if (panel.kind) {
-    if (panel.kind !== 'title' && (e.code === 'KeyE' || e.code === 'Escape')) panel.close();
+    if (panel.kind !== 'title' && panel.kind !== 'intro' && (e.code === 'KeyE' || e.code === 'Escape')) panel.close();
+    else panel.press(e.code);
     return;
   }
   if (e.code === 'KeyH') return openPanel('help');
@@ -220,7 +229,7 @@ function frame(now: number) {
   if (mode === 'station') {
     station.update(dt, !panel.kind);
     const kept = G.INGREDIENTS.map((item, i) => (state.storage[i] ? `${item.name}: ${state.storage[i]}` : '')).filter(Boolean);
-    status.textContent = [`Ngày ${state.day}`, `${state.money} xu`, `Điện: ${state.energy}`, 'Kho', ...(kept.length ? kept : ['Chưa có gì'])].join('\n');
+    status.textContent = [`Việc cần làm: ${G.objective(state)}`, `Ngày ${state.day}`, `${state.money} xu`, `Điện: ${state.energy}`, 'Kho', kept.join(', ') || 'Chưa có gì'].join('\n');
     text = stationHint();
   } else {
     const scene = activeScene();
@@ -235,6 +244,7 @@ function frame(now: number) {
 }
 
 setMode('station');
+setAmbience('station');
 refreshStation();
 panel.open('title');
 requestAnimationFrame(frame);

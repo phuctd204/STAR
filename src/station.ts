@@ -1,13 +1,14 @@
 import * as THREE from 'three';
 import { PointerLockControls } from 'three/addons/controls/PointerLockControls.js';
-import { SPECIES, type Mishap } from './game.ts';
+import type { Dish, Mishap } from './game.ts';
+import { customerModel, decorModel, dishModel } from './models.ts';
 
 const HALF_ROOM = 8;
 const EYE_HEIGHT = 1.7;
 const SPEED = 4.5;
 const REACH = 2.6;
 
-export type SpotId = 'airlock' | 'lab' | 'kitchen' | 'counter' | 'generator' | 'bunk';
+export type SpotId = 'airlock' | 'lab' | 'kitchen' | 'counter' | 'generator' | 'bunk' | 'board';
 
 export interface Spot {
   id: SpotId;
@@ -23,6 +24,8 @@ export class Station {
   private keys = new Set<string>();
   private spots: Spot[] = [];
   private customer = new THREE.Group();
+  private dish = new THREE.Group();
+  private decor = new Map<string, THREE.Group>();
   private skin = new THREE.MeshLambertMaterial();
   private steam: THREE.Mesh[] = [];
   private hologram!: THREE.Mesh;
@@ -170,6 +173,11 @@ export class Station {
     this.box(1.1, 0.18, 0.55, 0xdfe6ee, 6.8, 0.74, 4.85);
     this.spot('bunk', 'Giường nghỉ', 6.8, 4, 1.9);
 
+    // Bulletin board with the day's order and decorations for sale.
+    this.box(0.1, 1.5, 2.2, 0x6b5a48, -7.84, 1.9, 1.2);
+    for (const [y, z, c] of [[2.2, 0.6, 0xdfe6ee], [1.7, 1.1, 0xf2b84b], [2.1, 1.7, 0x8ee6a8], [1.5, 1.8, 0xdfe6ee]]) this.box(0.02, 0.4, 0.34, c, -7.77, y, z);
+    this.spot('board', 'Bảng tin', -7.4, 1.2, 3);
+
     // Counter, stools and the current customer.
     this.box(4.6, 1.05, 0.8, 0x7a5f43, 0, 0.53, 5.2);
     this.box(4.8, 0.1, 1, 0xb48d62, 0, 1.11, 5.2);
@@ -180,18 +188,10 @@ export class Station {
     this.spots.push({ id: 'counter', label: 'Quầy phục vụ', position: new THREE.Vector3(0, EYE_HEIGHT, 4.6) });
     this.label('Quầy phục vụ', 0, 2.8, 5.2);
 
-    const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.35, 0.7, 4, 12), this.skin);
-    body.position.y = 0.9;
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.34, 16, 12), this.skin);
-    head.position.y = 1.85;
-    this.customer.add(body, head);
-    const eye = this.glow(0x10151b);
-    for (const x of [-0.13, 0.13]) {
-      const ball = new THREE.Mesh(new THREE.SphereGeometry(0.065, 8, 8), eye);
-      ball.position.set(x, 1.9, -0.31);
-      this.customer.add(ball);
-    }
     this.customer.position.set(0, 0, 6.3);
+    this.dish.position.set(0.7, 1.16, 5.1);
+    this.dish.scale.setScalar(0.7);
+    this.scene.add(this.dish);
     this.scene.add(this.customer);
   }
 
@@ -203,8 +203,26 @@ export class Station {
     if (species === null) return;
     this.customer.position.y = 0;
     this.customer.rotation.y = 0;
-    this.customer.scale.setScalar([0.85, 1.1, 0.95, 1][species]);
-    this.skin.color.setHex(SPECIES[species].color);
+    this.customer.scale.setScalar(species === 0 ? 0.9 : 1);
+    this.customer.clear();
+    this.customer.add(customerModel(species, this.skin));
+  }
+
+  /** Puts the cooked bowl on the counter, or clears it. */
+  setDish(dish: Dish | null) {
+    this.dish.clear();
+    if (dish) this.dish.add(dishModel(dish));
+  }
+
+  /** Shows every decoration the player owns. */
+  setDecor(owned: string[]) {
+    for (const [id, model] of this.decor) model.visible = owned.includes(id);
+    for (const id of owned) {
+      if (this.decor.has(id)) continue;
+      const model = decorModel(id);
+      this.decor.set(id, model);
+      this.scene.add(model);
+    }
   }
 
   /** Shows how the last dish went down, then lets the next customer in. */
@@ -214,6 +232,7 @@ export class Station {
     this.upcoming = next;
     if (mishap === 'purple') this.skin.color.setHex(0x9b5fd0);
     if (mishap === 'shrink') this.customer.scale.multiplyScalar(0.5);
+    if (mishap === 'grow') this.customer.scale.multiplyScalar(1.5);
   }
 
   /** Turns the player to look at the customer. */
@@ -251,6 +270,7 @@ export class Station {
     this.time += dt;
     this.hologram.rotation.y += dt;
     this.hologram.rotation.x += dt * 0.4;
+    this.customer.rotation.z = Math.sin(this.time * 1.6) * 0.025;
     this.steam.forEach((puff, i) => {
       puff.position.y = 1.7 + ((this.time * 0.4 + i / 3) % 1) * 1.1;
     });

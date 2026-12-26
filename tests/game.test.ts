@@ -37,10 +37,10 @@ test('planets and their customers open as more are served', () => {
   const state = G.newState();
   assert.equal(G.tier(state), 0);
   assert.ok(G.isUnlocked(state, 'ocean') && !G.isUnlocked(state, 'wind'));
-  state.served = 7;
-  assert.equal(G.tier(state), 2);
-  const visitors = new Set(Array.from({ length: 4 }, (_, i) => G.customerIndex({ ...state, served: 8 + i })));
-  assert.equal(visitors.size, 4);
+  state.served = 12;
+  assert.equal(G.tier(state), 3);
+  const visitors = new Set(Array.from({ length: 5 }, (_, i) => G.customerIndex({ ...state, served: 12 + i })));
+  assert.equal(visitors.size, 5);
 });
 
 test('happy customers give clues, limited by the planets opened', () => {
@@ -113,4 +113,40 @@ test('saves round-trip, older saves load and bad data is dropped', () => {
   assert.equal(old.money, 25);
   assert.deepEqual(G.parseSave('not json'), G.newState());
   assert.deepEqual(G.parseSave('{"money":-5,"dish":[99,0],"recipes":{"x":1,"0+99@0":2}}'), G.newState());
+});
+
+test('cooking quality changes the pay and perfect dishes build friendship faster', () => {
+  const state = G.newState();
+  state.storage[0] = 2;
+  state.storage[1] = 2;
+  G.cook(state, 0, 1, 2);
+  assert.equal(G.serve(state)!.pay, 23);
+  assert.equal(state.friends[0], 2);
+  G.cook(state, 0, 1, 0);
+  state.served = 0;
+  assert.equal(G.serve(state)!.pay, 8);
+  assert.equal(G.hearts(state, 0), 1);
+});
+
+test('the daily order can be delivered once and returns the next day', () => {
+  const state = G.newState();
+  const { kind, count, reward } = G.dailyOrder(state);
+  assert.equal(G.deliverOrder(state), false);
+  state.storage[kind] = count * 2;
+  assert.equal(G.deliverOrder(state), true);
+  assert.equal(state.money, reward);
+  assert.equal(G.deliverOrder(state), false);
+  G.endDay(state);
+  assert.equal(state.orderDone, false);
+});
+
+test('achievements and decorations are granted once', () => {
+  const state = G.newState();
+  state.served = 1;
+  assert.deepEqual(G.claimAchievements(state).map((a) => a.id), ['first']);
+  assert.deepEqual(G.claimAchievements(state), []);
+  state.money = 30;
+  assert.equal(G.buyDecor(state, 'rug'), true);
+  assert.equal(G.buyDecor(state, 'rug'), false);
+  assert.equal(state.money, 0);
 });

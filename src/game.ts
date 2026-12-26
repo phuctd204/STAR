@@ -1,6 +1,7 @@
 // Game data, rules and saved progress. No rendering here, so Node can test it directly.
+import { DECOR, STORIES } from './content.ts';
 
-export type Property = 'glow' | 'corrosive' | 'warm' | 'float' | 'calm';
+export type Property = 'glow' | 'corrosive' | 'warm' | 'float' | 'calm' | 'sour';
 
 export const PROPERTIES: Record<Property, string> = {
   glow: 'Phát sáng',
@@ -8,9 +9,10 @@ export const PROPERTIES: Record<Property, string> = {
   warm: 'Giữ nhiệt',
   float: 'Nhẹ bẫng',
   calm: 'An thần',
+  sour: 'Chua thanh',
 };
 
-export type PlanetId = 'ocean' | 'wind' | 'night';
+export type PlanetId = 'ocean' | 'wind' | 'night' | 'ember';
 
 export interface Planet {
   id: PlanetId;
@@ -25,6 +27,7 @@ export const PLANETS: Planet[] = [
   { id: 'ocean', name: 'Thủy Lam', color: 0x2f7fb0, rule: 'Biển sâu: càng xuống càng tốn dưỡng khí', unlockAt: 0 },
   { id: 'wind', name: 'Phong Nguyên', color: 0xc99a5b, rule: 'Trọng lực yếu: nhảy xa, coi chừng gió và vực', unlockAt: 3 },
   { id: 'night', name: 'Dạ Vọng', color: 0x6a5a99, rule: 'Nửa tối: đèn soi đường nhưng cũng gọi thú', unlockAt: 7 },
+  { id: 'ember', name: 'Hỏa Diệm', color: 0xb5482f, rule: 'Núi lửa: tránh dung nham, hạ nhiệt ở hơi lạnh', unlockAt: 12 },
 ];
 
 export interface Ingredient {
@@ -46,16 +49,19 @@ export const INGREDIENTS: Ingredient[] = [
   { name: 'Hoa đêm', color: 0xc9a2f0, properties: ['calm'], planet: 'night' },
   { name: 'Nấm đèn', color: 0x7fe3e0, properties: ['glow', 'calm'], planet: 'night' },
   { name: 'Nhựa đen', color: 0x6d6478, properties: ['corrosive', 'float'], planet: 'night' },
+  { name: 'Ớt nham thạch', color: 0xff6a3d, properties: ['warm', 'sour'], planet: 'ember' },
+  { name: 'Pha lê lạnh', color: 0x9fd8ff, properties: ['calm', 'sour'], planet: 'ember' },
+  { name: 'Nấm tro', color: 0xb8aaa0, properties: ['sour'], planet: 'ember' },
 ];
 
-export type Mishap = 'purple' | 'float' | 'shrink' | 'spin';
+export type Mishap = 'purple' | 'float' | 'shrink' | 'spin' | 'grow';
 
 export interface Species {
   name: string;
   color: number;
   loves: Property[];
   hates: Property;
-  greeting: string;
+  greetings: string[];
   mishap: Mishap;
   mishapText: string;
   /** Index in PLANETS that must be open before this species visits. */
@@ -68,7 +74,10 @@ export const SPECIES: Species[] = [
     color: 0x6fc2b0,
     loves: ['glow'],
     hates: 'corrosive',
-    greeting: 'Chỗ tôi tối lắm. Cho tôi thứ gì sáng sủa, bụng tôi yếu nên đừng gắt quá.',
+    greetings: [
+      'Chỗ tôi tối lắm. Cho tôi thứ gì sáng sủa, bụng tôi yếu nên đừng gắt quá.',
+      'Lại là tôi. Món nào phát sáng là được, miễn đừng làm rát bụng.',
+    ],
     mishap: 'purple',
     mishapText: 'đổi sang màu tím',
     tier: 0,
@@ -78,7 +87,10 @@ export const SPECIES: Species[] = [
     color: 0xc4825a,
     loves: ['corrosive', 'warm'],
     hates: 'glow',
-    greeting: 'Tôi cần món nóng và đậm, ăn xong rát họng mới đã. Đừng cho gì lấp lánh.',
+    greetings: [
+      'Tôi cần món nóng và đậm, ăn xong rát họng mới đã. Đừng cho gì lấp lánh.',
+      'Hết ca rồi. Món gì nóng, gắt, và không chói mắt.',
+    ],
     mishap: 'float',
     mishapText: 'bay lơ lửng lên trần',
     tier: 0,
@@ -88,7 +100,10 @@ export const SPECIES: Species[] = [
     color: 0xe6c96b,
     loves: ['float', 'glow'],
     hates: 'warm',
-    greeting: 'Tôi còn bay đường dài. Món gì nhẹ và sáng là được, đồ nóng làm cánh tôi quăn.',
+    greetings: [
+      'Tôi còn bay đường dài. Món gì nhẹ và sáng là được, đồ nóng làm cánh tôi quăn.',
+      'Ghé vội thôi. Nhẹ, sáng, và để nguội giúp tôi.',
+    ],
     mishap: 'shrink',
     mishapText: 'co lại còn một nửa',
     tier: 1,
@@ -98,10 +113,26 @@ export const SPECIES: Species[] = [
     color: 0x8f7fd1,
     loves: ['calm', 'warm'],
     hates: 'float',
-    greeting: 'Mấy đêm liền tôi không ngủ được. Cần thứ gì ấm và dịu, và giữ chân tôi trên sàn.',
+    greetings: [
+      'Mấy đêm liền tôi không ngủ được. Cần thứ gì ấm và dịu, và giữ chân tôi trên sàn.',
+      'Một bát gì đó ấm và êm. Tôi không muốn bay khi đang đọc.',
+    ],
     mishap: 'spin',
     mishapText: 'xoay tít như con quay',
     tier: 2,
+  },
+  {
+    name: 'Thương nhân Vảy Lửa',
+    color: 0xd4553f,
+    loves: ['sour', 'corrosive'],
+    hates: 'calm',
+    greetings: [
+      'Ta thích vị chua và gắt cho tỉnh người. Món ru ngủ thì cất đi.',
+      'Còn mười chuyến hàng nữa. Chua, gắt, đừng làm ta buồn ngủ.',
+    ],
+    mishap: 'grow',
+    mishapText: 'phồng to gấp rưỡi',
+    tier: 3,
   },
 ];
 
@@ -115,7 +146,7 @@ export const CLUES: string[] = [
   '“Nhật ký cuối: lõi trạm cũ kêu cứu quá to. Muốn nó dịu đi phải cho nó nghe lại ba thế giới: Quả bọt, Quả gió, Nấm đèn.”',
 ];
 
-/** One sample from each planet, needed to calm the station core. */
+/** One sample from each of three planets, needed to calm the station core. */
 export const FINALE_SAMPLES = [4, 6, 9];
 export const FINALE_ENERGY = 60;
 export const CUSTOMERS_PER_DAY = 3;
@@ -124,14 +155,21 @@ export const DAILY_ENERGY = 15;
 export const FUEL_PRICE = 15;
 export const FUEL_AMOUNT = 30;
 export const MAX_LEVEL = 3;
+export const POINTS_PER_HEART = 3;
 
 export type Dish = [number, number];
-export type Gear = 'bagLevel' | 'tankLevel' | 'engineLevel' | 'suitLevel';
+export type Gear = 'bagLevel' | 'tankLevel' | 'engineLevel' | 'suitLevel' | 'pulseLevel';
+/** 0 burnt, 1 done, 2 perfect. */
+export type Quality = 0 | 1 | 2;
+
+export const QUALITY_NAMES = ['cháy cạnh', 'vừa chín', 'hoàn hảo'];
+const QUALITY_PAY = [0.5, 1, 1.5];
 
 export interface State {
   storage: number[];
   analyzed: boolean[];
   dish: Dish | null;
+  quality: Quality;
   /** Payment for each tried combination, keyed "a+b@species". 0 means a mishap. */
   recipes: Record<string, number>;
   money: number;
@@ -142,36 +180,53 @@ export interface State {
   fuel: number;
   clues: number;
   ended: boolean;
+  /** Friendship points with each species. */
+  friends: number[];
+  perfects: number;
+  orderDone: boolean;
+  /** Ids of achievements already rewarded. */
+  achieved: string[];
+  decor: string[];
   bagLevel: number;
   tankLevel: number;
   engineLevel: number;
   suitLevel: number;
+  pulseLevel: number;
 }
 
-export const GEAR: Record<Gear, { label: string; value: (state: State) => number }> = {
-  bagLevel: { label: 'Sức chứa túi', value: (s) => 8 + s.bagLevel * 4 },
-  tankLevel: { label: 'Dưỡng khí', value: (s) => 60 + s.tankLevel * 20 },
-  engineLevel: { label: 'Bình nhiên liệu', value: (s) => 100 + s.engineLevel * 40 },
-  suitLevel: { label: 'Độ bền bộ đồ', value: (s) => 100 + s.suitLevel * 25 },
+export const GEAR: Record<Gear, { label: string; value: (state: State) => number; unit: string }> = {
+  bagLevel: { label: 'Sức chứa túi', value: (s) => 8 + s.bagLevel * 4, unit: 'món' },
+  tankLevel: { label: 'Dưỡng khí', value: (s) => 60 + s.tankLevel * 20, unit: '' },
+  engineLevel: { label: 'Bình nhiên liệu', value: (s) => 100 + s.engineLevel * 40, unit: '' },
+  suitLevel: { label: 'Độ bền bộ đồ', value: (s) => 100 + s.suitLevel * 25, unit: '' },
+  pulseLevel: { label: 'Hồi xung đuổi thú', value: (s) => 9 - s.pulseLevel * 2, unit: 'giây' },
 };
 
 export const capacity = (s: State) => GEAR.bagLevel.value(s);
 export const maxOxygen = (s: State) => GEAR.tankLevel.value(s);
 export const maxFuel = (s: State) => GEAR.engineLevel.value(s);
 export const maxHealth = (s: State) => GEAR.suitLevel.value(s);
+export const pulseCooldown = (s: State) => GEAR.pulseLevel.value(s);
 export const upgradeCost = (level: number) => 40 * (level + 1);
 export const isUnlocked = (s: State, planet: PlanetId) => s.served >= PLANETS.find((p) => p.id === planet)!.unlockAt;
 export const tier = (s: State) => PLANETS.filter((p) => isUnlocked(s, p.id)).length - 1;
+export const hearts = (s: State, species: number) => Math.min(STORIES[species].length, Math.floor(s.friends[species] / POINTS_PER_HEART));
 
 export function customerIndex(s: State): number {
   const visiting = SPECIES.map((_, i) => i).filter((i) => SPECIES[i].tier <= tier(s));
   return visiting[s.served % visiting.length];
 }
 
+export const greeting = (s: State) => {
+  const lines = SPECIES[customerIndex(s)].greetings;
+  return lines[s.day % lines.length];
+};
+
 export const newState = (): State => ({
   storage: INGREDIENTS.map(() => 0),
   analyzed: INGREDIENTS.map(() => false),
   dish: null,
+  quality: 1,
   recipes: {},
   money: 0,
   served: 0,
@@ -181,10 +236,16 @@ export const newState = (): State => ({
   fuel: 100,
   clues: 0,
   ended: false,
+  friends: SPECIES.map(() => 0),
+  perfects: 0,
+  orderDone: false,
+  achieved: [],
+  decor: [],
   bagLevel: 0,
   tankLevel: 0,
   engineLevel: 0,
   suitLevel: 0,
+  pulseLevel: 0,
 });
 
 /** Uses up one sample and some station energy to reveal an ingredient's properties. */
@@ -196,12 +257,16 @@ export function analyze(state: State, kind: number): boolean {
   return true;
 }
 
-export function cook(state: State, a: number, b: number): boolean {
-  const enough = a === b ? state.storage[a] >= 2 : state.storage[a] >= 1 && state.storage[b] >= 1;
-  if (state.dish || !enough) return false;
+export const canCook = (s: State, a: number, b: number) =>
+  !s.dish && (a === b ? s.storage[a] >= 2 : s.storage[a] >= 1 && s.storage[b] >= 1);
+
+export function cook(state: State, a: number, b: number, quality: Quality = 1): boolean {
+  if (!canCook(state, a, b)) return false;
   state.storage[a]--;
   state.storage[b]--;
   state.dish = a < b ? [a, b] : [b, a];
+  state.quality = quality;
+  if (quality === 2) state.perfects++;
   return true;
 }
 
@@ -216,23 +281,115 @@ export const dishName = ([a, b]: Dish) => `${INGREDIENTS[a].name} + ${INGREDIENT
 export interface Served {
   species: number;
   pay: number;
+  tip: number;
   clue: string | null;
+  /** The story line unlocked by a new heart. */
+  story: string | null;
 }
 
 /** Serves the waiting dish to the current customer. */
 export function serve(state: State): Served | null {
   if (!state.dish || state.servedToday >= CUSTOMERS_PER_DAY) return null;
   const species = customerIndex(state);
-  const pay = judge(SPECIES[species], state.dish);
-  state.recipes[`${state.dish[0]}+${state.dish[1]}@${species}`] = pay;
-  state.money += pay;
+  const base = judge(SPECIES[species], state.dish);
+  const before = hearts(state, species);
+  const pay = base ? Math.round(base * QUALITY_PAY[state.quality]) : 0;
+  const tip = pay ? before * 3 + state.decor.length : 0;
+  state.recipes[`${state.dish[0]}+${state.dish[1]}@${species}`] = base;
+  state.money += pay + tip;
   state.served++;
   state.servedToday++;
   state.dish = null;
-  // A happy customer shares one clue; each newly opened planet allows two more.
+
   let clue: string | null = null;
-  if (pay >= 15 && state.clues < Math.min(CLUES.length, (tier(state) + 1) * 2)) clue = CLUES[state.clues++];
-  return { species, pay, clue };
+  let story: string | null = null;
+  if (base >= 15) {
+    state.friends[species] += state.quality === 2 ? 2 : 1;
+    const now = hearts(state, species);
+    if (now > before) {
+      story = STORIES[species][now - 1];
+      // The last heart comes with a present.
+      if (now === STORIES[species].length) state.money += 80;
+    }
+    // A happy customer shares one clue; each newly opened planet allows two more.
+    if (state.clues < Math.min(CLUES.length, (tier(state) + 1) * 2)) clue = CLUES[state.clues++];
+  }
+  return { species, pay, tip, clue, story };
+}
+
+export interface Order {
+  kind: number;
+  count: number;
+  reward: number;
+}
+
+/** The delivery asked for today: the same all day, different from day to day. */
+export function dailyOrder(state: State): Order {
+  const open = INGREDIENTS.map((_, i) => i).filter((i) => isUnlocked(state, INGREDIENTS[i].planet));
+  const kind = open[(state.day * 7 + 3) % open.length];
+  const count = 2 + (state.day % 3);
+  const worth = 1 + PLANETS.findIndex((p) => p.id === INGREDIENTS[kind].planet);
+  return { kind, count, reward: count * (7 + worth * 3) };
+}
+
+export function deliverOrder(state: State): boolean {
+  const { kind, count, reward } = dailyOrder(state);
+  if (state.orderDone || state.storage[kind] < count) return false;
+  state.storage[kind] -= count;
+  state.money += reward;
+  state.orderDone = true;
+  return true;
+}
+
+export interface Achievement {
+  id: string;
+  name: string;
+  goal: string;
+  reward: number;
+  done: (s: State) => boolean;
+}
+
+export const ACHIEVEMENTS: Achievement[] = [
+  { id: 'first', name: 'Bát đầu tiên', goal: 'Phục vụ 1 khách', reward: 10, done: (s) => s.served >= 1 },
+  { id: 'regulars', name: 'Quán đông', goal: 'Phục vụ 15 khách', reward: 40, done: (s) => s.served >= 15 },
+  { id: 'legend', name: 'Tiếng lành đồn xa', goal: 'Phục vụ 40 khách', reward: 100, done: (s) => s.served >= 40 },
+  { id: 'chef', name: 'Tay lửa', goal: 'Nấu 5 món hoàn hảo', reward: 50, done: (s) => s.perfects >= 5 },
+  { id: 'scholar', name: 'Nhà nghiên cứu', goal: 'Phân tích mọi nguyên liệu', reward: 120, done: (s) => s.analyzed.every(Boolean) },
+  { id: 'explorer', name: 'Đi khắp hệ sao', goal: 'Mở cả 4 hành tinh', reward: 60, done: (s) => tier(s) === PLANETS.length - 1 },
+  { id: 'friend', name: 'Tri kỷ', goal: 'Đạt 3 tim với một giống khách', reward: 60, done: (s) => SPECIES.some((_, i) => hearts(s, i) === 3) },
+  { id: 'home', name: 'Ấm cúng', goal: 'Mua đủ đồ trang trí', reward: 80, done: (s) => s.decor.length === DECOR.length },
+  { id: 'quiet', name: 'Đêm yên tĩnh', goal: 'Xoa dịu lõi trạm', reward: 200, done: (s) => s.ended },
+];
+
+/** Rewards every achievement that has just been reached and returns them. */
+export function claimAchievements(state: State): Achievement[] {
+  const fresh = ACHIEVEMENTS.filter((a) => !state.achieved.includes(a.id) && a.done(state));
+  for (const achievement of fresh) {
+    state.achieved.push(achievement.id);
+    state.money += achievement.reward;
+  }
+  return fresh;
+}
+
+export function buyDecor(state: State, id: string): boolean {
+  const item = DECOR.find((d) => d.id === id);
+  if (!item || state.decor.includes(id) || state.money < item.cost) return false;
+  state.money -= item.cost;
+  state.decor.push(id);
+  return true;
+}
+
+/** A short line telling the player what to try next. */
+export function objective(state: State): string {
+  const stocked = state.storage.reduce((sum, n) => sum + n, 0);
+  if (state.dish) return 'Đem món ra quầy phục vụ';
+  if (state.servedToday >= CUSTOMERS_PER_DAY) return 'Đi ngủ để sang ngày mới';
+  if (stocked < 2) return 'Ra cửa khoang đi lấy nguyên liệu';
+  if (!state.analyzed.some(Boolean)) return 'Phân tích một mẫu ở bàn phân tích';
+  if (canFinish(state)) return 'Đến bàn phân tích, phát cho lõi trạm nghe';
+  if (state.clues >= CLUES.length && !state.ended) return `Gom ${FINALE_SAMPLES.map((k) => INGREDIENTS[k].name).join(', ')} và ${FINALE_ENERGY} điện`;
+  const next = PLANETS.find((p) => !isUnlocked(state, p.id));
+  return next ? `Nấu và phục vụ, còn ${next.unlockAt - state.served} khách nữa mở ${next.name}` : 'Nấu cho khách và nghe họ kể';
 }
 
 /** Starts the next day and returns how many samples spoiled. */
@@ -245,6 +402,7 @@ export function endDay(state: State): number {
   });
   state.day++;
   state.servedToday = 0;
+  state.orderDone = false;
   state.energy = Math.max(0, state.energy - DAILY_ENERGY);
   // The station always leaves enough fuel to reach the nearest planet.
   state.fuel = Math.max(state.fuel, 40);
@@ -300,11 +458,14 @@ export function parseSave(text: string | null): State {
     Number.isInteger(value) && (value as number) >= 0 ? Math.min(value as number, max) : fallback;
   const isKind = (value: unknown) => Number.isInteger(value) && INGREDIENTS[value as number] !== undefined;
   const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
+  const ids = (value: unknown, known: { id: string }[]) => known.map((k) => k.id).filter((id) => list(value).includes(id));
 
   state.storage = state.storage.map((_, i) => count(list(data.storage)[i]));
   state.analyzed = state.analyzed.map((_, i) => list(data.analyzed)[i] === true);
+  state.friends = state.friends.map((_, i) => count(list(data.friends)[i]));
   const dish = list(data.dish);
   if (dish.length === 2 && dish.every(isKind)) state.dish = dish as Dish;
+  state.quality = count(data.quality, 1, 2) as Quality;
   if (data.recipes && typeof data.recipes === 'object') {
     for (const [key, pay] of Object.entries(data.recipes)) {
       const [, a, b, who] = /^(\d+)\+(\d+)@(\d+)$/.exec(key) ?? [];
@@ -315,6 +476,10 @@ export function parseSave(text: string | null): State {
   state.served = count(data.served);
   state.servedToday = count(data.servedToday, 0, CUSTOMERS_PER_DAY);
   state.day = Math.max(1, count(data.day, 1));
+  state.perfects = count(data.perfects);
+  state.orderDone = data.orderDone === true;
+  state.achieved = ids(data.achieved, ACHIEVEMENTS);
+  state.decor = ids(data.decor, DECOR);
   for (const key of Object.keys(GEAR) as Gear[]) state[key] = count(data[key], 0, MAX_LEVEL);
   state.energy = count(data.energy, state.energy, 100);
   state.fuel = count(data.fuel, state.fuel, maxFuel(state));

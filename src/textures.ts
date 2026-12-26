@@ -49,6 +49,18 @@ const ITEM_SHAPES: ((g: Phaser.GameObjects.Graphics, color: number) => void)[] =
     g.fillStyle(c).fillTriangle(16, 2, 6, 20, 26, 20).fillCircle(16, 21, 10);
     g.fillStyle(0xffffff, 0.35).fillCircle(12, 19, 3);
   },
+  (g, c) => {
+    g.fillStyle(c).fillTriangle(8, 8, 26, 10, 14, 30).fillCircle(16, 11, 9);
+    g.lineStyle(3, 0x8fae6b).lineBetween(16, 3, 22, 1);
+  },
+  (g, c) => {
+    g.fillStyle(c).fillTriangle(16, 1, 6, 16, 26, 16).fillTriangle(6, 16, 16, 31, 26, 16);
+    g.fillStyle(0xffffff, 0.45).fillTriangle(16, 4, 10, 16, 16, 16);
+  },
+  (g, c) => {
+    g.fillStyle(0x6f625c).fillRect(8, 18, 4, 12).fillRect(21, 14, 4, 16);
+    g.fillStyle(c).fillEllipse(10, 17, 16, 10).fillEllipse(23, 12, 18, 12);
+  },
 ];
 
 function canvasHole(scene: Phaser.Scene, key: string, inner: number, outer: number) {
@@ -112,6 +124,19 @@ export function makeTextures(scene: Phaser.Scene) {
   draw('lurker', 64, 48, (g) => {
     g.fillStyle(0x231c33).fillEllipse(32, 30, 60, 34);
     g.fillStyle(0xfff0a0).fillCircle(40, 24, 4).fillCircle(52, 24, 4);
+  });
+  draw('drake', 76, 48, (g) => {
+    g.fillStyle(0xa8362a).fillTriangle(24, 24, 40, 2, 52, 24).fillTriangle(2, 14, 26, 26, 2, 34);
+    g.fillStyle(0xd4553f).fillEllipse(44, 28, 46, 24);
+    g.fillCircle(62, 22, 12);
+    g.fillStyle(0xffe08a).fillCircle(66, 20, 4);
+  });
+  draw('fish', 34, 18, (g) => {
+    g.fillStyle(0xffffff).fillEllipse(21, 9, 24, 12).fillTriangle(0, 2, 12, 9, 0, 16);
+    g.fillStyle(0x10202c).fillCircle(27, 8, 2);
+  });
+  draw('mote', 8, 8, (g) => {
+    g.fillStyle(0xffffff).fillCircle(4, 4, 4);
   });
   draw('ship', 220, 90, (g) => {
     g.fillStyle(0x8d99a6).fillRoundedRect(10, 16, 200, 52, 26);

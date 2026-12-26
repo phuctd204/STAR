@@ -1,5 +1,7 @@
 import * as Phaser from 'phaser';
-import { INGREDIENTS, PLANETS, capacity, maxHealth, maxOxygen, type PlanetId } from './game.ts';
+import { INGREDIENTS, PLANETS, capacity, maxHealth, maxOxygen, pulseCooldown, type PlanetId } from './game.ts';
+import { Scenery } from './scenery.ts';
+import { Volcano } from './volcano.ts';
 import { makeTextures } from './textures.ts';
 import { TripScene, type Start } from './trip.ts';
 
@@ -32,6 +34,12 @@ const SIZES: Record<PlanetId, { width: number; height: number }> = {
   ocean: { width: 3200, height: 2400 },
   wind: { width: 4600, height: 1500 },
   night: { width: 4000, height: 1600 },
+  ember: { width: 4600, height: 1500 },
+};
+const LAND_COLORS = {
+  wind: { sky: [0x6d86a8, 0xd9b98a], ground: 0x8a6a48, top: 0xb7955f },
+  night: { sky: [0x0d0b1c, 0x1c1730], ground: 0x2d2742, top: 0x463d63 },
+  ember: { sky: [0x22090f, 0x8a3320], ground: 0x3a2320, top: 0x7a3b2a },
 };
 /** How far the walker sinks into the ground before falling counts as lost. */
 const PIT_DEPTH = 120;
@@ -52,6 +60,9 @@ export class PlanetScene extends TripScene {
   private battery = 100;
   private shade?: Phaser.GameObjects.Image;
   private over = false;
+  private scenery!: Scenery;
+  private volcano?: Volcano;
+  private pulseReadyAt = 0;
 
   constructor() {
     super('planet');
@@ -80,18 +91,21 @@ export class PlanetScene extends TripScene {
     this.wind = 0;
     this.over = false;
     this.shade = undefined;
+    this.volcano = undefined;
+    this.pulseReadyAt = 0;
     this.cameras.main.setBounds(0, 0, width, height);
 
     // A fixed seed per planet keeps each map the same on every visit.
     const random = new Phaser.Math.RandomDataGenerator([`star-${this.planet}`]);
+    this.scenery = new Scenery(this, this.planet, width, height);
     if (this.planet === 'ocean') this.buildOcean(random);
     else this.buildLand(random);
-
     this.add.image(this.pad.x, this.pad.y, 'ship');
     const swimming = this.planet === 'ocean';
     // On land the pad sits 45 above the ground and the walker is 46 tall, so +22 stands on it.
     this.player = this.add.image(this.pad.x, this.pad.y + (swimming ? 100 : 22), swimming ? 'diver' : 'walker');
     if (this.planet === 'night') this.shade = this.add.image(this.player.x, this.player.y, 'lamp-on').setScale(6).setDepth(10);
+    this.scenery.foreground();
     this.cameras.main.startFollow(this.player, true, 0.12, 0.12);
     this.makeKeys();
   }
@@ -115,6 +129,7 @@ export class PlanetScene extends TripScene {
     const seabed = height - 40;
     this.pad.set(width / 2, 90);
     this.backdrop(0x1f5878, 0x050d18);
+    this.scenery.background(random);
 
     const caves = [
       { x: 650, y: 1500, opening: -Math.PI / 2, kind: 3 },
@@ -157,10 +172,15 @@ export class PlanetScene extends TripScene {
   private buildLand(random: Phaser.Math.RandomDataGenerator) {
     const { width, height } = this.size;
     const windy = this.planet === 'wind';
+    const colors = LAND_COLORS[this.planet as keyof typeof LAND_COLORS];
     const floor = height - 200;
     this.pad.set(220, floor - 45);
-    this.backdrop(windy ? 0x6d86a8 : 0x0d0b1c, windy ? 0xd9b98a : 0x1c1730);
-
+    this.backdrop(colors.sky[0], colors.sky[1]);
+    this.scenery.background(random);
+    if (this.planet === 'ember') {
+      this.add.rectangle(0, floor + PIT_DEPTH - 20, width, height - floor, 0xe8561f).setOrigin(0);
+      this.add.rectangle(0, floor + PIT_DEPTH - 20, width, 10, 0xffc04a).setOrigin(0);
+    }
     const perches: Box[] = [];
     for (let x = 0; x < width; ) {
       const w = x === 0 ? 700 : random.between(260, 520);
@@ -179,8 +199,8 @@ export class PlanetScene extends TripScene {
     }
     const g = this.add.graphics();
     for (const { x, y, w, h } of this.boxes) {
-      g.fillStyle(windy ? 0x8a6a48 : 0x2d2742).fillRect(x, y, w, h);
-      g.fillStyle(windy ? 0xb7955f : 0x463d63).fillRect(x, y, w, 10);
+      g.fillStyle(colors.ground).fillRect(x, y, w, h);
+      g.fillStyle(colors.top).fillRect(x, y, w, 10);
     }
 
     const kinds = INGREDIENTS.map((_, i) => i).filter((i) => INGREDIENTS[i].planet === this.planet);
@@ -190,6 +210,9 @@ export class PlanetScene extends TripScene {
     }
     if (windy) {
       for (let x = 900; x < width; x += 620) this.addCreature('spiker', x, floor - random.between(150, 520));
+    } else if (this.planet === 'ember') {
+      this.volcano = new Volcano(this, floor, this.boxes.filter((b) => b.h > 40));
+      for (let x = 1300; x < width; x += 850) this.addCreature('drake', x, floor - random.between(220, 520));
     } else {
       for (let x = 1100; x < width; x += 700) this.addCreature('moth', x, floor - random.between(250, 600));
       for (let x = 1500; x < width; x += 1000) this.addCreature('lurker', x, floor - 24);
@@ -202,7 +225,8 @@ export class PlanetScene extends TripScene {
 
   press(code: string) {
     if (this.over) return;
-    if (code === 'KeyE' && this.atShip()) this.context.leave(this.planet);
+    if (code === 'KeyR') this.pulse();
+    else if (code === 'KeyE' && this.atShip()) this.context.leave(this.planet);
     else if (code === 'KeyQ') {
       const kind = this.context.trip.cargo.pop();
       if (kind !== undefined) this.addItem(kind, this.player.x, this.player.y, this.time.now + 2000);
@@ -210,6 +234,26 @@ export class PlanetScene extends TripScene {
       this.lampOn = !this.lampOn;
       this.context.sound('ui');
     }
+  }
+
+  /** Stuns and pushes away every creature close by. */
+  private pulse() {
+    const time = this.time.now;
+    if (time < this.pulseReadyAt) return;
+    this.pulseReadyAt = time + pulseCooldown(this.context.state) * 1000;
+    const { x, y } = this.player;
+    const ring = this.add.circle(x, y, 40).setStrokeStyle(5, 0xbfe6ff).setDepth(11);
+    this.tweens.add({ targets: ring, scale: 6.5, alpha: 0, duration: 450, onComplete: () => ring.destroy() });
+    for (const creature of this.creatures) {
+      const { sprite } = creature;
+      const distance = Phaser.Math.Distance.Between(x, y, sprite.x, sprite.y);
+      if (distance > 260) continue;
+      creature.restUntil = time + 4000;
+      sprite.setTint(0x7fbfff);
+      sprite.x += ((sprite.x - x) / (distance || 1)) * 90;
+      sprite.y += ((sprite.y - y) / (distance || 1)) * 90;
+    }
+    this.context.sound('pulse');
   }
 
   status() {
@@ -224,6 +268,8 @@ export class PlanetScene extends TripScene {
       `Dưỡng khí: ${Math.ceil(this.oxygen)}`,
       this.planet === 'ocean' ? `Độ sâu: ${Math.max(0, Math.round((this.player.y - this.pad.y) / 10))} m` : '',
       this.planet === 'night' ? `Pin đèn: ${Math.ceil(this.battery)}` : '',
+      this.volcano ? `Nhiệt: ${Math.ceil(this.volcano.heat)}/100` : '',
+      this.time.now < this.pulseReadyAt ? `Xung: còn ${Math.ceil((this.pulseReadyAt - this.time.now) / 1000)} giây` : 'Xung: sẵn sàng (R)',
       `Khoang: ${trip.cargo.length}/${capacity(state)}`,
       ...counts,
     ]
@@ -237,6 +283,7 @@ export class PlanetScene extends TripScene {
     if (this.atShip()) return 'E: rời hành tinh';
     if (this.planet === 'ocean') return 'WASD để bơi, Q để bỏ món vừa nhặt';
     if (this.planet === 'night') return 'A, D để đi, W để nhảy, F tắt mở đèn, Q bỏ món';
+    if (this.planet === 'ember') return 'W nhảy qua dung nham, đứng vào hơi lạnh để hạ nhiệt';
     return 'A, D để đi, W để nhảy, Q để bỏ món vừa nhặt';
   }
 
@@ -251,7 +298,13 @@ export class PlanetScene extends TripScene {
     this.oxygen = this.atShip() ? maxOxygen(this.context.state) : Math.max(0, this.oxygen - drain * dt);
 
     for (const creature of this.creatures) this.move(creature, time, dt);
-    this.collect(time);
+    if (this.volcano) {
+      const { damage, burned } = this.volcano.update(time, dt, this.player, this.atShip());
+      if (burned) this.hurt(damage, 'Trúng mạch lửa, mất 18 máu', time);
+      else this.context.trip.health = Math.max(0, this.context.trip.health - damage);
+      if (this.volcano.heat >= 100) this.warn('Quá nóng, tìm hơi lạnh', time);
+    }
+    this.scenery.update(time, dt);    this.collect(time);
     this.light(dt);
     this.fadeWarning(time);
 
@@ -270,6 +323,7 @@ export class PlanetScene extends TripScene {
     this.player.x += move.x * 260 * dt;
     this.player.y += move.y * 260 * dt;
     if (x) this.player.setFlipX(x < 0);
+    this.player.rotation = Phaser.Math.Linear(this.player.rotation, move.y * 0.5 * (this.player.flipX ? -1 : 1), 0.12);
     this.collideCircles(this.player, 18);
     this.player.y = Math.min(this.player.y, this.size.height - 58);
   }
@@ -350,15 +404,18 @@ export class PlanetScene extends TripScene {
     const leashed = Phaser.Math.Distance.Between(sprite.x, sprite.y, home.x, home.y) < 600;
     const kind = sprite.texture.key;
     const rested = time > creature.restUntil;
+    if (rested) sprite.clearTint();
+    else return;
     // Moths chase the lamp; lurkers only dare to move in the dark.
     const notices =
-      kind === 'hunter' ? distance < 320 : kind === 'moth' ? this.lampOn && distance < 420 : kind === 'lurker' ? !this.lampOn && distance < 380 : false;
+      kind === 'hunter' ? distance < 320 : kind === 'drake' ? distance < 340 : kind === 'moth' ? this.lampOn && distance < 420 : kind === 'lurker' ? !this.lampOn && distance < 380 : false;
     const chasing = rested && leashed && notices;
 
     let target = { x: home.x, y: home.y };
     if (chasing) target = player;
     else if (kind === 'hunter') target = { x: home.x + Math.sin(time / 1800) * 220, y: home.y + Math.sin(time / 900) * 40 };
     else if (kind === 'spiker') target = { x: home.x + Math.sin(time / 1500 + home.x) * 180, y: home.y + Math.cos(time / 1100 + home.x) * 120 };
+    else if (kind === 'drake') target = { x: home.x + Math.sin(time / 1700 + home.x) * 240, y: home.y + Math.sin(time / 600) * 50 };
     else if (kind === 'moth') target = { x: home.x + Math.sin(time / 1300) * 90, y: home.y + Math.sin(time / 700) * 60 };
 
     const step = new Phaser.Math.Vector2(target.x - sprite.x, target.y - sprite.y);

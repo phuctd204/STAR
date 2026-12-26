@@ -9,6 +9,7 @@ export const PLANET_SPOTS: Record<PlanetId, { x: number; y: number }> = {
   ocean: { x: 3050, y: 1250 },
   wind: { x: 850, y: 850 },
   night: { x: 1500, y: 2750 },
+  ember: { x: 650, y: 2850 },
 };
 const ARROWS = ['→', '↘', '↓', '↙', '←', '↖', '↑', '↗'];
 

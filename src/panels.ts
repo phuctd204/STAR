@@ -1,7 +1,8 @@
 import * as G from './game.ts';
+import { DECOR, INTRO, STORIES } from './content.ts';
 import type { Sound } from './audio.ts';
 
-export type PanelKind = 'title' | 'help' | 'journal' | 'lab' | 'kitchen' | 'counter' | 'generator' | 'bunk' | 'ending';
+export type PanelKind = 'title' | 'intro' | 'help' | 'journal' | 'lab' | 'kitchen' | 'counter' | 'generator' | 'bunk' | 'board' | 'ending';
 
 export interface PanelHooks {
   state(): G.State;
@@ -25,12 +26,14 @@ const HELP = [
   'Trong trạm: nhấp chuột để nhìn, WASD để đi, E để dùng đồ vật.',
   'Vũ trụ: WASD để lái, E để đáp xuống hoặc cập bến.',
   'Biển: WASD để bơi. Đất liền: A, D đi, W nhảy, F tắt mở đèn.',
-  'Q bỏ món vừa nhặt. J mở sổ. H xem hướng dẫn. M tắt tiếng.',
+  'R phát xung đuổi thú. Q bỏ món vừa nhặt.',
+  'J mở sổ. H xem hướng dẫn. M tắt tiếng.',
   'Một ngày: đi lấy nguyên liệu, phân tích, nấu, phục vụ tối đa 3 khách rồi đi ngủ.',
 ];
 
 const TITLES: Record<PanelKind, string> = {
   title: 'STAR',
+  intro: 'Trạm bỏ trống',
   help: 'Hướng dẫn',
   journal: 'Sổ trạm',
   lab: 'Bàn phân tích',
@@ -38,14 +41,21 @@ const TITLES: Record<PanelKind, string> = {
   counter: 'Quầy phục vụ',
   generator: 'Máy phát',
   bunk: 'Giường nghỉ',
+  board: 'Bảng tin',
   ending: 'Đêm yên tĩnh',
 };
+
+/** Seconds for the heat marker to cross the bar and come back. */
+const COOK_PERIOD = 1.8;
 
 export class Panel {
   kind: PanelKind | null = null;
   private picked: number[] = [];
   private note: string[] = [];
   private confirming = false;
+  private page = 0;
+  /** When the pot went on the fire, or null while choosing ingredients. */
+  private cookingSince: number | null = null;
 
   constructor(
     private root: HTMLElement,
@@ -57,13 +67,21 @@ export class Panel {
     this.picked = [];
     this.note = [];
     this.confirming = false;
+    this.page = 0;
+    this.cookingSince = null;
     this.root.classList.remove('hidden');
     this.render();
   }
 
   close() {
     this.kind = null;
+    this.cookingSince = null;
     this.root.classList.add('hidden');
+  }
+
+  /** Space takes the pot off the fire while cooking. */
+  press(code: string) {
+    if (code === 'Space' && this.cookingSince !== null) this.takeOff();
   }
 
   private button(label: string, enabled: boolean, onClick: () => void) {
@@ -92,21 +110,22 @@ export class Panel {
   private render() {
     if (!this.kind) return;
     const kind = this.kind;
-    const closing = kind === 'title' ? [] : [this.button('Đóng (E)', true, () => this.close())];
-    this.root.replaceChildren(make('h2', TITLES[kind]), ...this[kind](), ...this.note.map((n) => make('p', n)), ...closing);
+    const closing = kind === 'title' || kind === 'intro' ? [] : [this.button('Đóng (E)', true, () => this.close())];
+    const notes = this.note.map((n) => make('p', n));
+    this.root.replaceChildren(make('h2', TITLES[kind]), ...this[kind](), ...notes, ...closing);
   }
 
   private title(): Node[] {
     const saved = this.hooks.hasSave();
     return [
       make('p', 'Trạm ăn và phòng nghiên cứu ở rìa một hệ sao. Người trông trạm trước đã biến mất.'),
-      this.button(saved ? 'Chơi tiếp' : 'Bắt đầu', true, () => this.close()),
+      this.button(saved ? 'Chơi tiếp' : 'Bắt đầu', true, () => (saved ? this.close() : this.open('intro'))),
       ...(saved
         ? [
             this.button(this.confirming ? 'Bấm lần nữa để xóa bản lưu' : 'Chơi mới', true, () => {
               if (this.confirming) {
                 this.hooks.newGame();
-                this.close();
+                this.open('intro');
               } else {
                 this.confirming = true;
                 this.render();
@@ -115,6 +134,18 @@ export class Panel {
           ]
         : []),
       ...HELP.map((line) => make('p', line)),
+    ];
+  }
+
+  private intro(): Node[] {
+    const last = this.page === INTRO.length - 1;
+    return [
+      make('p', INTRO[this.page]),
+      this.button(last ? 'Vào trạm' : 'Tiếp', true, () => {
+        if (last) return this.close();
+        this.page++;
+        this.render();
+      }),
     ];
   }
 
@@ -131,13 +162,53 @@ export class Panel {
     const planets = G.PLANETS.map((p) =>
       make('li', G.isUnlocked(state, p.id) ? `${p.name}. ${p.rule}` : `${p.name}: mở khi đã phục vụ ${p.unlockAt} khách (đã ${state.served})`),
     );
+    const friends = G.SPECIES.map((species, i) => ({ species, i }))
+      .filter(({ species }) => species.tier <= G.tier(state))
+      .flatMap(({ species, i }) => {
+        const hearts = G.hearts(state, i);
+        const bar = '♥'.repeat(hearts) + '♡'.repeat(STORIES[i].length - hearts);
+        return [make('p', `${species.name} ${bar}`), ...(hearts ? [make('ul', ...STORIES[i].slice(0, hearts).map((s) => make('li', s)))] : [])];
+      });
     return [
       make('h3', 'Hành tinh'),
       make('ul', ...planets),
       make('h3', `Manh mối ${state.clues}/${G.CLUES.length}`),
       state.clues ? make('ol', ...G.CLUES.slice(0, state.clues).map((c) => make('li', c))) : make('p', 'Khách hài lòng sẽ kể cho bạn.'),
+      make('h3', 'Khách quen'),
+      ...friends,
       make('h3', 'Công thức đã thử'),
       recipes.length ? make('ul', ...recipes) : make('p', 'Chưa thử món nào.'),
+    ];
+  }
+
+  private board(): Node[] {
+    const state = this.hooks.state();
+    const order = G.dailyOrder(state);
+    const name = G.INGREDIENTS[order.kind].name;
+    const decor = DECOR.map((item) => {
+      const owned = state.decor.includes(item.id);
+      return this.row(
+        item.name,
+        this.button(owned ? 'Đã có' : `Mua ${item.cost} xu`, !owned && state.money >= item.cost, () => this.act(() => G.buyDecor(state, item.id))),
+      );
+    });
+    const achievements = G.ACHIEVEMENTS.map((a) => {
+      const done = state.achieved.includes(a.id);
+      return make('li', `${done ? '✓ ' : ''}${a.name}: ${a.goal} (${a.reward} xu)`);
+    });
+    return [
+      make('h3', 'Đơn giao hôm nay'),
+      this.row(
+        `${order.count} ${name} (có ${state.storage[order.kind]}), trả ${order.reward} xu`,
+        this.button(state.orderDone ? 'Đã giao' : 'Giao hàng', !state.orderDone && state.storage[order.kind] >= order.count, () =>
+          this.act(() => G.deliverOrder(state)),
+        ),
+      ),
+      make('h3', 'Trang trí quán'),
+      make('p', 'Mỗi món trang trí thêm 1 xu tiền boa cho mỗi bát bán được.'),
+      ...decor,
+      make('h3', 'Thành tựu'),
+      make('ul', ...achievements),
     ];
   }
 
@@ -163,7 +234,7 @@ export class Panel {
     );
     const gear = (Object.keys(G.GEAR) as G.Gear[]).map((key) =>
       this.row(
-        `${G.GEAR[key].label}: ${G.GEAR[key].value(state)}`,
+        `${G.GEAR[key].label}: ${G.GEAR[key].value(state)} ${G.GEAR[key].unit}`,
         this.button(
           state[key] >= G.MAX_LEVEL ? 'Tối đa' : `Nâng cấp ${G.upgradeCost(state[key])} xu`,
           state[key] < G.MAX_LEVEL && state.money >= G.upgradeCost(state[key]),
@@ -198,7 +269,8 @@ export class Panel {
   private kitchen(): Node[] {
     const state = this.hooks.state();
     const { picked } = this;
-    if (state.dish) return [make('p', `Đang có món ${G.dishName(state.dish)}. Đem ra quầy trước khi nấu món mới.`)];
+    if (state.dish) return [make('p', `Đang có món ${G.dishName(state.dish)} (${G.QUALITY_NAMES[state.quality]}). Đem ra quầy trước khi nấu món mới.`)];
+    if (this.cookingSince !== null) return this.stove();
     const left = (kind: number) => state.storage[kind] - picked.filter((k) => k === kind).length;
     const rows = this.known()
       .filter((kind) => state.storage[kind] > 0)
@@ -219,30 +291,70 @@ export class Panel {
         this.picked = [];
         this.render();
       }),
-      this.button('Nấu', picked.length === 2, () =>
-        this.act(() => {
-          G.cook(state, picked[0], picked[1]);
-          this.picked = [];
-        }),
-      ),
+      this.button('Bắc lên bếp', picked.length === 2, () => {
+        this.cookingSince = performance.now();
+        this.render();
+      }),
     ];
+  }
+
+  /** Where the heat marker is now, from 0 to 1. */
+  private heat() {
+    const phase = ((performance.now() - this.cookingSince!) / 1000 / COOK_PERIOD) % 1;
+    return phase < 0.5 ? phase * 2 : 2 - phase * 2;
+  }
+
+  private stove(): Node[] {
+    const bar = make('div');
+    bar.className = 'heat';
+    const marker = make('i');
+    bar.append(make('b'), make('em'), marker);
+    const started = this.cookingSince;
+    const follow = () => {
+      if (this.cookingSince !== started || !marker.isConnected) return;
+      marker.style.left = `${this.heat() * 100}%`;
+      requestAnimationFrame(follow);
+    };
+    requestAnimationFrame(follow);
+    return [
+      make('p', 'Nhấc nồi khi vạch nằm giữa. Vùng sáng là vừa chín, vùng đậm là hoàn hảo.'),
+      bar,
+      this.button('Nhấc nồi (Space)', true, () => this.takeOff()),
+    ];
+  }
+
+  private takeOff() {
+    const off = Math.abs(this.heat() - 0.5);
+    const quality: G.Quality = off < 0.07 ? 2 : off < 0.22 ? 1 : 0;
+    const [a, b] = this.picked;
+    this.cookingSince = null;
+    this.picked = [];
+    this.hooks.sound(quality === 2 ? 'good' : quality ? 'coin' : 'warn');
+    this.act(() => G.cook(this.hooks.state(), a, b, quality));
   }
 
   private counter(): Node[] {
     const state = this.hooks.state();
     if (state.servedToday >= G.CUSTOMERS_PER_DAY) return [make('p', 'Hôm nay hết khách. Đi ngủ để sang ngày mới.')];
-    const customer = G.SPECIES[G.customerIndex(state)];
+    const species = G.customerIndex(state);
+    const customer = G.SPECIES[species];
+    const hearts = G.hearts(state, species);
     return [
       make('p', `Khách ${state.servedToday + 1}/${G.CUSTOMERS_PER_DAY} hôm nay`),
-      make('h3', customer.name),
-      make('p', `“${customer.greeting}”`),
+      make('h3', `${customer.name} ${'♥'.repeat(hearts)}${'♡'.repeat(STORIES[species].length - hearts)}`),
+      make('p', `“${G.greeting(state)}”`),
       this.row(
-        state.dish ? `Món đang có: ${G.dishName(state.dish)}` : 'Chưa có món, hãy vào bếp',
+        state.dish ? `Món đang có: ${G.dishName(state.dish)} (${G.QUALITY_NAMES[state.quality]})` : 'Chưa có món, hãy vào bếp',
         this.button('Phục vụ', state.dish !== null, () =>
           this.act(() => {
             const result = G.serve(state)!;
             const guest = G.SPECIES[result.species];
-            this.note = [result.pay ? `${guest.name} trả ${result.pay} xu.` : `${guest.name} ăn xong thì ${guest.mishapText} và không trả tiền.`];
+            this.note = [
+              result.pay
+                ? `${guest.name} trả ${result.pay} xu${result.tip ? `, boa thêm ${result.tip} xu` : ''}.`
+                : `${guest.name} ăn xong thì ${guest.mishapText} và không trả tiền.`,
+            ];
+            if (result.story) this.note.push(`Thêm một tim. “${result.story}”`);
             if (result.clue) this.note.push(`Họ kể thêm: ${result.clue}`);
             this.hooks.served(result);
           }),
