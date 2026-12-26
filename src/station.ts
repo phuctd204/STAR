@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { PointerLockControls } from 'three/addons/controls/PointerLockControls.js';
+import { SPECIES } from './game.ts';
 
 const HALF_ROOM = 7;
 const EYE_HEIGHT = 1.7;
@@ -19,6 +20,11 @@ export class Station {
   private controls: PointerLockControls;
   private keys = new Set<string>();
   private spots: Spot[] = [];
+  private customer = new THREE.Group();
+  private skin = new THREE.MeshLambertMaterial();
+  private nextSpecies = 0;
+  private reaction = 0;
+  private floating = false;
 
   constructor(parent: HTMLElement) {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -52,6 +58,38 @@ export class Station {
     this.spot('lab', 'Bàn phân tích', 0x7d8fe0, 1.2, 1, 2.6, -5.8, 0.5, 0);
     this.spot('kitchen', 'Bếp', 0xc9784f, 1.2, 1, 2.6, 5.8, 0.5, -2);
     this.spot('counter', 'Quầy phục vụ', 0x9c7a55, 4, 1.1, 0.8, 1.5, 0.55, 5);
+
+    const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.35, 0.7, 4, 12), this.skin);
+    body.position.y = 0.7;
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.32, 16, 12), this.skin);
+    head.position.y = 1.65;
+    const eye = new THREE.MeshBasicMaterial({ color: 0x10151b });
+    this.customer.add(body, head);
+    for (const x of [-0.12, 0.12]) {
+      const ball = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 8), eye);
+      ball.position.set(x, 1.7, -0.29);
+      this.customer.add(ball);
+    }
+    this.customer.position.set(1.5, 0, 6);
+    this.scene.add(this.customer);
+  }
+
+  setCustomer(species: number) {
+    this.nextSpecies = species;
+    this.reaction = 0;
+    this.floating = false;
+    this.customer.position.y = 0;
+    this.customer.scale.setScalar(species === 0 ? 0.9 : 1.1);
+    this.skin.color.setHex(SPECIES[species].color);
+  }
+
+  /** Shows how the last dish went down, then lets the next customer in. */
+  react(mishap: boolean, served: number, next: number) {
+    this.nextSpecies = next;
+    this.reaction = 2.5;
+    // Species 0 turns purple after a bad dish, species 1 floats to the ceiling.
+    this.floating = mishap && served === 1;
+    if (mishap && served === 0) this.skin.color.setHex(0x9b5fd0);
   }
 
   private box(w: number, h: number, d: number, color: number, x: number, y: number, z: number) {
@@ -79,12 +117,23 @@ export class Station {
       .sort((a, b) => a.position.distanceTo(p) - b.position.distanceTo(p))[0];
   }
 
+  /** Turns the player to look at the customer. */
+  faceCustomer() {
+    this.camera.lookAt(this.customer.position.x, 1.3, this.customer.position.z);
+  }
+
   release() {
     this.controls.unlock();
     this.keys.clear();
   }
 
-  update(dt: number) {
+  update(dt: number, canMove: boolean) {
+    if (this.reaction > 0) {
+      this.reaction -= dt;
+      if (this.floating) this.customer.position.y += dt * 0.7;
+      if (this.reaction <= 0) this.setCustomer(this.nextSpecies);
+    }
+    if (!canMove) this.keys.clear();
     const axis = (plus: string, minus: string) => Number(this.keys.has(plus)) - Number(this.keys.has(minus));
     const forward = axis('KeyW', 'KeyS');
     const right = axis('KeyD', 'KeyA');
