@@ -48,17 +48,23 @@ Sinh vật trên các hành tinh đang biến đổi bất thường. Thực kh�
 - Đồ họa low-poly và tài nguyên giấy phép CC0 trong giai đoạn đầu.
 - Lưu game trên trình duyệt, chơi đơn.
 
-## Bản chơi thử đầu tiên
-- 1 hành tinh (biển sâu), 1 đoạn bay ngắn.
-- Trạm gồm bếp, bàn phân tích và quầy.
-- 5 nguyên liệu, 3 tính chất, 2 giống khách.
-- Đạt khi: người chơi muốn đi thêm chuyến nữa để thử một món mới.
+## Hiện trạng (v0.2)
+Khung tính năng đã chơi được từ đầu đến đoạn kết.
 
-Thứ tự làm:
-1. Khung dự án và chuyển cảnh giữa 2D và 3D.
-2. Lặn và thu thập.
-3. Phân tích và nấu.
-4. Phục vụ khách, tiền, lưu game.
+| Phần | Đã có |
+|---|---|
+| Trạm 3D | Cửa khoang, bàn phân tích, bếp, quầy, máy phát, giường |
+| Vũ trụ | Lái tàu, nhiên liệu, thiên thạch, xác tàu |
+| Hành tinh | Thủy Lam (bơi), Phong Nguyên (nhảy, gió, vực), Dạ Vọng (đèn, pin) |
+| Kinh tế | 11 nguyên liệu, 5 tính chất, 4 giống khách, 3 khách mỗi ngày, 4 loại nâng cấp |
+| Sinh tồn | Máu, dưỡng khí, điện trạm, mẫu hỏng qua đêm, mất một nửa đồ khi gục |
+| Cốt truyện | 6 manh mối và một đoạn kết |
+| Khác | Lưu game, sổ trạm, hướng dẫn, âm thanh |
 
-## Chưa làm ở bản đầu
-Nhiều người chơi, góc nhìn thứ ba, chiến đấu phức tạp, xây thêm khoang.
+Mở hành tinh theo số khách đã phục vụ: Phong Nguyên ở 3, Dạ Vọng ở 7.
+
+## Chưa làm
+- Cân bằng độ khó và giá theo nhận xét chơi thử.
+- Đồ họa và âm thanh thật thay cho hình khối và tiếng tổng hợp.
+- Điều khiển cảm ứng cho điện thoại.
+- Nhiều người chơi, góc nhìn thứ ba, chiến đấu phức tạp, xây thêm khoang.

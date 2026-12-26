@@ -1,59 +1,116 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { SPECIES, analyze, cook, judge, newState, parseSave, serve, upgrade } from '../src/game.ts';
+import * as G from '../src/game.ts';
 
-test('analysis uses one sample and only works once', () => {
-  const state = newState();
-  assert.equal(analyze(state, 0), false);
+test('analysis uses a sample and energy, once', () => {
+  const state = G.newState();
+  assert.equal(G.analyze(state, 0), false);
   state.storage[0] = 2;
-  assert.equal(analyze(state, 0), true);
-  assert.equal(analyze(state, 0), false);
+  assert.equal(G.analyze(state, 0), true);
+  assert.equal(G.analyze(state, 0), false);
   assert.equal(state.storage[0], 1);
+  assert.equal(state.energy, 70);
 });
 
 test('cooking two of the same ingredient needs two', () => {
-  const state = newState();
+  const state = G.newState();
   state.storage[1] = 1;
-  assert.equal(cook(state, 1, 1), false);
+  assert.equal(G.cook(state, 1, 1), false);
   state.storage[1] = 2;
-  assert.equal(cook(state, 1, 1), true);
+  assert.equal(G.cook(state, 1, 1), true);
   assert.equal(state.storage[1], 0);
 });
 
-test('a hated property cancels payment', () => {
-  assert.equal(judge(SPECIES[0], [0, 1]), 15);
-  assert.equal(judge(SPECIES[0], [0, 2]), 0);
-  assert.equal(judge(SPECIES[1], [3, 3]), 27);
+test('the shop serves three customers a day', () => {
+  const state = G.newState();
+  for (let i = 0; i < 3; i++) {
+    state.dish = [0, 1];
+    assert.notEqual(G.serve(state), null);
+  }
+  state.dish = [0, 1];
+  assert.equal(G.serve(state), null);
+  G.endDay(state);
+  assert.notEqual(G.serve(state), null);
 });
 
-test('serving pays, records the recipe and brings the next customer', () => {
-  const state = newState();
-  state.storage[0] = 1;
-  state.storage[1] = 1;
-  cook(state, 1, 0);
-  assert.equal(serve(state), 15);
-  assert.equal(state.money, 15);
-  assert.equal(state.served, 1);
-  assert.equal(state.recipes['0+1@0'], 15);
-  assert.equal(serve(state), null);
+test('planets and their customers open as more are served', () => {
+  const state = G.newState();
+  assert.equal(G.tier(state), 0);
+  assert.ok(G.isUnlocked(state, 'ocean') && !G.isUnlocked(state, 'wind'));
+  state.served = 7;
+  assert.equal(G.tier(state), 2);
+  const visitors = new Set(Array.from({ length: 4 }, (_, i) => G.customerIndex({ ...state, served: 8 + i })));
+  assert.equal(visitors.size, 4);
+});
+
+test('happy customers give clues, limited by the planets opened', () => {
+  const state = G.newState();
+  for (let i = 0; i < 40; i++) {
+    state.servedToday = 0;
+    const species = G.SPECIES[G.customerIndex(state)];
+    // Pick any dish this customer pays well for, from the planets already open.
+    const open = G.INGREDIENTS.map((_, k) => k).filter((k) => G.isUnlocked(state, G.INGREDIENTS[k].planet));
+    const dish = open.flatMap((a) => open.map((b): G.Dish => [a, b])).find((d) => G.judge(species, d) >= 15);
+    assert.ok(dish, `${species.name} can be pleased`);
+    state.dish = dish;
+    G.serve(state);
+    assert.ok(state.clues <= (G.tier(state) + 1) * 2);
+  }
+  assert.equal(state.clues, G.CLUES.length);
+});
+
+test('a third of each sample stack spoils overnight', () => {
+  const state = G.newState();
+  state.storage[0] = 2;
+  state.storage[1] = 7;
+  state.fuel = 3;
+  assert.equal(G.endDay(state), 2);
+  assert.deepEqual(state.storage.slice(0, 2), [2, 5]);
+  assert.equal(state.day, 2);
+  assert.equal(state.energy, 65);
+  assert.equal(state.fuel, 40);
+});
+
+test('generator and fuel purchases respect their limits', () => {
+  const state = G.newState();
+  state.storage[1] = 2;
+  assert.equal(G.burn(state, 1), true);
+  assert.equal(state.energy, 100);
+  assert.equal(G.burn(state, 1), false);
+  assert.equal(G.refuel(state), false);
+  state.fuel = 90;
+  state.money = 20;
+  assert.equal(G.refuel(state), true);
+  assert.equal(state.fuel, 100);
 });
 
 test('upgrades need enough money and stop at the top level', () => {
-  const state = newState();
-  assert.equal(upgrade(state, 'bagLevel'), false);
+  const state = G.newState();
+  assert.equal(G.upgrade(state, 'bagLevel'), false);
   state.money = 1000;
-  for (let i = 0; i < 3; i++) assert.equal(upgrade(state, 'bagLevel'), true);
-  assert.equal(upgrade(state, 'bagLevel'), false);
+  for (let i = 0; i < 3; i++) assert.equal(G.upgrade(state, 'bagLevel'), true);
+  assert.equal(G.upgrade(state, 'bagLevel'), false);
   assert.equal(state.money, 1000 - 40 - 80 - 120);
 });
 
-test('saves round-trip and bad data falls back to defaults', () => {
-  const state = newState();
-  state.money = 7;
-  state.dish = [0, 4];
-  state.recipes['0+4@1'] = 0;
-  assert.deepEqual(parseSave(JSON.stringify(state)), state);
-  assert.deepEqual(parseSave('not json'), newState());
-  assert.deepEqual(parseSave('null'), newState());
-  assert.deepEqual(parseSave('{"money":-5,"dish":[9,0],"recipes":{"x":1}}'), newState());
+test('the ending needs every clue, three samples and energy', () => {
+  const state = G.newState();
+  state.clues = G.CLUES.length;
+  assert.equal(G.finish(state), false);
+  for (const kind of G.FINALE_SAMPLES) state.storage[kind] = 1;
+  assert.equal(G.finish(state), true);
+  assert.equal(state.ended, true);
+  assert.equal(G.finish(state), false);
+});
+
+test('saves round-trip, older saves load and bad data is dropped', () => {
+  const state = G.newState();
+  Object.assign(state, { money: 7, day: 4, clues: 3, dish: [0, 10], engineLevel: 2, fuel: 150 });
+  state.recipes['0+10@3'] = 0;
+  assert.deepEqual(G.parseSave(JSON.stringify(state)), state);
+  const old = G.parseSave('{"storage":[1,2,3,4,5],"money":25,"served":1}');
+  assert.equal(old.storage.length, G.INGREDIENTS.length);
+  assert.equal(old.money, 25);
+  assert.deepEqual(G.parseSave('not json'), G.newState());
+  assert.deepEqual(G.parseSave('{"money":-5,"dish":[99,0],"recipes":{"x":1,"0+99@0":2}}'), G.newState());
 });

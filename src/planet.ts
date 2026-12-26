@@ -1,0 +1,403 @@
+import * as Phaser from 'phaser';
+import { INGREDIENTS, PLANETS, capacity, maxHealth, maxOxygen, type PlanetId } from './game.ts';
+import { makeTextures } from './textures.ts';
+import { TripScene, type Start } from './trip.ts';
+
+interface Circle {
+  x: number;
+  y: number;
+  r: number;
+}
+
+interface Box {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+interface Creature {
+  sprite: Phaser.GameObjects.Image;
+  home: Phaser.Math.Vector2;
+  restUntil: number;
+}
+
+interface Item {
+  sprite: Phaser.GameObjects.Image;
+  kind: number;
+  readyAt: number;
+}
+
+const SIZES: Record<PlanetId, { width: number; height: number }> = {
+  ocean: { width: 3200, height: 2400 },
+  wind: { width: 4600, height: 1500 },
+  night: { width: 4000, height: 1600 },
+};
+/** How far the walker sinks into the ground before falling counts as lost. */
+const PIT_DEPTH = 120;
+
+export class PlanetScene extends TripScene {
+  private planet: PlanetId = 'ocean';
+  private player!: Phaser.GameObjects.Image;
+  private pad = new Phaser.Math.Vector2();
+  private circles: Circle[] = [];
+  private boxes: Box[] = [];
+  private items: Item[] = [];
+  private creatures: Creature[] = [];
+  private velocity = new Phaser.Math.Vector2();
+  private grounded = false;
+  private oxygen = 0;
+  private wind = 0;
+  private lampOn = true;
+  private battery = 100;
+  private shade?: Phaser.GameObjects.Image;
+  private over = false;
+
+  constructor() {
+    super('planet');
+  }
+
+  init(data: Start) {
+    super.init(data);
+    this.planet = data.planet!;
+  }
+
+  private get size() {
+    return SIZES[this.planet];
+  }
+
+  create() {
+    makeTextures(this);
+    const { width, height } = this.size;
+    this.circles = [];
+    this.boxes = [];
+    this.items = [];
+    this.creatures = [];
+    this.velocity.set(0, 0);
+    this.oxygen = maxOxygen(this.context.state);
+    this.battery = 100;
+    this.lampOn = true;
+    this.wind = 0;
+    this.over = false;
+    this.shade = undefined;
+    this.cameras.main.setBounds(0, 0, width, height);
+
+    // A fixed seed per planet keeps each map the same on every visit.
+    const random = new Phaser.Math.RandomDataGenerator([`star-${this.planet}`]);
+    if (this.planet === 'ocean') this.buildOcean(random);
+    else this.buildLand(random);
+
+    this.add.image(this.pad.x, this.pad.y, 'ship');
+    const swimming = this.planet === 'ocean';
+    // On land the pad sits 45 above the ground and the walker is 46 tall, so +22 stands on it.
+    this.player = this.add.image(this.pad.x, this.pad.y + (swimming ? 100 : 22), swimming ? 'diver' : 'walker');
+    if (this.planet === 'night') this.shade = this.add.image(this.player.x, this.player.y, 'lamp-on').setScale(6).setDepth(10);
+    this.cameras.main.startFollow(this.player, true, 0.12, 0.12);
+    this.makeKeys();
+  }
+
+  private addItem(kind: number, x: number, y: number, readyAt = 0) {
+    this.items.push({ kind, readyAt, sprite: this.add.image(x, y, `item${kind}`) });
+  }
+
+  private addCreature(texture: string, x: number, y: number) {
+    this.creatures.push({ sprite: this.add.image(x, y, texture), home: new Phaser.Math.Vector2(x, y), restUntil: 0 });
+  }
+
+  private backdrop(top: number, bottom: number) {
+    const sky = this.add.graphics();
+    sky.fillGradientStyle(top, top, bottom, bottom, 1);
+    sky.fillRect(0, 0, this.size.width, this.size.height);
+  }
+
+  private buildOcean(random: Phaser.Math.RandomDataGenerator) {
+    const { width, height } = this.size;
+    const seabed = height - 40;
+    this.pad.set(width / 2, 90);
+    this.backdrop(0x1f5878, 0x050d18);
+
+    const caves = [
+      { x: 650, y: 1500, opening: -Math.PI / 2, kind: 3 },
+      { x: 2500, y: 1950, opening: Math.PI, kind: 1 },
+    ];
+    for (const cave of caves) {
+      for (let i = 0; i < 18; i++) {
+        const angle = (i / 18) * Math.PI * 2;
+        if (Math.abs(Phaser.Math.Angle.Wrap(angle - cave.opening)) < 0.55) continue;
+        this.circles.push({ x: cave.x + Math.cos(angle) * 210, y: cave.y + Math.sin(angle) * 210, r: 46 });
+      }
+    }
+    while (this.circles.length < 80) {
+      const rock = { x: random.between(60, width - 60), y: random.between(450, height - 60), r: random.between(30, 85) };
+      if (caves.every((c) => Phaser.Math.Distance.Between(c.x, c.y, rock.x, rock.y) > 340)) this.circles.push(rock);
+    }
+    const g = this.add.graphics();
+    for (const { x, y, r } of this.circles) {
+      g.fillStyle(0x2b3842).fillCircle(x, y, r);
+      g.fillStyle(0x394955).fillCircle(x - r * 0.18, y - r * 0.2, r * 0.66);
+    }
+    g.fillStyle(0x241f1b).fillRect(0, seabed, width, height - seabed);
+
+    // Depth band of each ocean ingredient.
+    const bands = [[300, 1000], [1400, 2100], [1000, 1700], [1700, 2300], [500, 1300]];
+    bands.forEach(([top, bottom], kind) => {
+      for (let placed = 0; placed < 10; ) {
+        const x = random.between(80, width - 80);
+        const y = random.between(top, bottom);
+        if (this.circles.some((r) => Phaser.Math.Distance.Between(r.x, r.y, x, y) < r.r + 24)) continue;
+        this.addItem(kind, x, y);
+        placed++;
+      }
+    });
+    for (const cave of caves) for (const dx of [-60, 0, 60]) this.addItem(cave.kind, cave.x + dx, cave.y + 40);
+    for (const [x, y] of [[1000, 1850], [2100, 1600], [1700, 2150]]) this.addCreature('hunter', x, y);
+  }
+
+  /** Ground with pits, ledges above it, and the planet's ingredients on both. */
+  private buildLand(random: Phaser.Math.RandomDataGenerator) {
+    const { width, height } = this.size;
+    const windy = this.planet === 'wind';
+    const floor = height - 200;
+    this.pad.set(220, floor - 45);
+    this.backdrop(windy ? 0x6d86a8 : 0x0d0b1c, windy ? 0xd9b98a : 0x1c1730);
+
+    const perches: Box[] = [];
+    for (let x = 0; x < width; ) {
+      const w = x === 0 ? 700 : random.between(260, 520);
+      const ground = { x, y: floor, w: Math.min(w, width - x), h: height - floor };
+      this.boxes.push(ground);
+      if (x > 0) perches.push(ground);
+      // Pits are wider where gravity is weak, and every one can be jumped.
+      x += w + (windy ? random.between(150, 290) : random.between(90, 150));
+    }
+    const rise = windy ? 260 : 150;
+    for (let x = 620; x < width - 300; x += random.between(300, 440)) {
+      const low = { x, y: floor - random.between(rise - 50, rise), w: random.between(150, 250), h: 26 };
+      const high = { x: x + random.between(40, 160), y: low.y - random.between(rise - 50, rise), w: random.between(120, 200), h: 26 };
+      this.boxes.push(low, high);
+      perches.push(low, high);
+    }
+    const g = this.add.graphics();
+    for (const { x, y, w, h } of this.boxes) {
+      g.fillStyle(windy ? 0x8a6a48 : 0x2d2742).fillRect(x, y, w, h);
+      g.fillStyle(windy ? 0xb7955f : 0x463d63).fillRect(x, y, w, 10);
+    }
+
+    const kinds = INGREDIENTS.map((_, i) => i).filter((i) => INGREDIENTS[i].planet === this.planet);
+    for (let i = 0; i < 33; i++) {
+      const perch = random.pick(perches);
+      this.addItem(kinds[i % kinds.length], random.between(perch.x + 20, perch.x + perch.w - 20), perch.y - 18);
+    }
+    if (windy) {
+      for (let x = 900; x < width; x += 620) this.addCreature('spiker', x, floor - random.between(150, 520));
+    } else {
+      for (let x = 1100; x < width; x += 700) this.addCreature('moth', x, floor - random.between(250, 600));
+      for (let x = 1500; x < width; x += 1000) this.addCreature('lurker', x, floor - 24);
+    }
+  }
+
+  private atShip() {
+    return Phaser.Math.Distance.Between(this.player.x, this.player.y, this.pad.x, this.pad.y) < 140;
+  }
+
+  press(code: string) {
+    if (this.over) return;
+    if (code === 'KeyE' && this.atShip()) this.context.leave(this.planet);
+    else if (code === 'KeyQ') {
+      const kind = this.context.trip.cargo.pop();
+      if (kind !== undefined) this.addItem(kind, this.player.x, this.player.y, this.time.now + 2000);
+    } else if (code === 'KeyF' && this.planet === 'night' && this.battery > 0) {
+      this.lampOn = !this.lampOn;
+      this.context.sound('ui');
+    }
+  }
+
+  status() {
+    const { state, trip } = this.context;
+    const counts = INGREDIENTS.map((item, kind) => {
+      const n = trip.cargo.filter((k) => k === kind).length;
+      return n ? `${item.name}: ${n}` : '';
+    }).filter(Boolean);
+    return [
+      PLANETS.find((p) => p.id === this.planet)!.name,
+      `Máu: ${Math.ceil(trip.health)}/${maxHealth(state)}`,
+      `Dưỡng khí: ${Math.ceil(this.oxygen)}`,
+      this.planet === 'ocean' ? `Độ sâu: ${Math.max(0, Math.round((this.player.y - this.pad.y) / 10))} m` : '',
+      this.planet === 'night' ? `Pin đèn: ${Math.ceil(this.battery)}` : '',
+      `Khoang: ${trip.cargo.length}/${capacity(state)}`,
+      ...counts,
+    ]
+      .filter(Boolean)
+      .join('\n');
+  }
+
+  hint() {
+    if (this.warning) return this.warning;
+    if (this.wind) return 'Gió mạnh';
+    if (this.atShip()) return 'E: rời hành tinh';
+    if (this.planet === 'ocean') return 'WASD để bơi, Q để bỏ món vừa nhặt';
+    if (this.planet === 'night') return 'A, D để đi, W để nhảy, F tắt mở đèn, Q bỏ món';
+    return 'A, D để đi, W để nhảy, Q để bỏ món vừa nhặt';
+  }
+
+  update(time: number, delta: number) {
+    if (this.over) return;
+    const dt = Math.min(delta, 50) / 1000;
+    if (this.planet === 'ocean') this.swim(dt);
+    else this.walk(dt, time);
+
+    // Air runs out faster deeper in the ocean: up to 2.5 times at the bottom.
+    const drain = this.planet === 'ocean' ? 1 + (this.player.y / this.size.height) * 1.5 : 1;
+    this.oxygen = this.atShip() ? maxOxygen(this.context.state) : Math.max(0, this.oxygen - drain * dt);
+
+    for (const creature of this.creatures) this.move(creature, time, dt);
+    this.collect(time);
+    this.light(dt);
+    this.fadeWarning(time);
+
+    if (this.context.trip.health <= 0) this.end('Bộ đồ hỏng, tàu cứu hộ đưa bạn về');
+    else if (this.oxygen <= 0) this.end('Hết dưỡng khí, tàu cứu hộ đưa bạn về');
+  }
+
+  private end(reason: string) {
+    this.over = true;
+    this.context.fail(reason);
+  }
+
+  private swim(dt: number) {
+    const { x, y } = this.axis();
+    const move = new Phaser.Math.Vector2(x, y).normalize();
+    this.player.x += move.x * 260 * dt;
+    this.player.y += move.y * 260 * dt;
+    if (x) this.player.setFlipX(x < 0);
+    this.collideCircles(this.player, 18);
+    this.player.y = Math.min(this.player.y, this.size.height - 58);
+  }
+
+  private collideCircles(body: { x: number; y: number }, radius: number) {
+    for (const rock of this.circles) {
+      const dx = body.x - rock.x;
+      const dy = body.y - rock.y;
+      const distance = Math.hypot(dx, dy) || 1;
+      const overlap = rock.r + radius - distance;
+      if (overlap <= 0) continue;
+      body.x += (dx / distance) * overlap;
+      body.y += (dy / distance) * overlap;
+    }
+    body.x = Phaser.Math.Clamp(body.x, radius, this.size.width - radius);
+    body.y = Phaser.Math.Clamp(body.y, radius, this.size.height - radius);
+  }
+
+  private walk(dt: number, time: number) {
+    const windy = this.planet === 'wind';
+    const { x, jump } = this.axis();
+    const { player, velocity } = this;
+
+    // Gusts come and go every few seconds and blow in alternating directions.
+    this.wind = 0;
+    if (windy && time % 9000 > 6000) {
+      this.wind = Math.floor(time / 9000) % 2 ? 130 : -130;
+    }
+    // Wind only catches a walker who is off the ground.
+    velocity.x = x * 250 + (this.grounded ? 0 : this.wind);
+    velocity.y = Math.min(700, velocity.y + (windy ? 560 : 1300) * dt);
+    if (jump && this.grounded) velocity.y = windy ? -580 : -650;
+    if (x) player.setFlipX(x < 0);
+
+    const halfW = 12;
+    const halfH = 23;
+    const overlaps = (b: Box) => player.x + halfW > b.x && player.x - halfW < b.x + b.w && player.y + halfH > b.y && player.y - halfH < b.y + b.h;
+
+    player.x = Phaser.Math.Clamp(player.x + velocity.x * dt, halfW, this.size.width - halfW);
+    for (const box of this.boxes) {
+      // Thin ledges can be jumped through; only the ground is a wall.
+      if (box.h < 40 || !overlaps(box)) continue;
+      player.x = velocity.x > 0 ? box.x - halfW : box.x + box.w + halfW;
+    }
+
+    const feet = player.y + halfH;
+    player.y += velocity.y * dt;
+    this.grounded = false;
+    if (velocity.y >= 0) {
+      for (const box of this.boxes) {
+        const within = player.x + halfW > box.x && player.x - halfW < box.x + box.w;
+        if (!within || feet > box.y + 1 || player.y + halfH < box.y) continue;
+        player.y = box.y - halfH;
+        velocity.y = 0;
+        this.grounded = true;
+      }
+    }
+    player.y = Math.max(halfH, player.y);
+
+    if (player.y > this.size.height - 200 + PIT_DEPTH) {
+      this.hurt(30, 'Rơi xuống vực, mất 30 máu', time);
+      player.setPosition(this.pad.x, this.pad.y);
+      velocity.set(0, 0);
+    }
+  }
+
+  private hurt(amount: number, text: string, time: number) {
+    this.context.trip.health = Math.max(0, this.context.trip.health - amount);
+    this.cameras.main.shake(200, 0.008);
+    this.context.sound('hurt');
+    this.warn(text, time);
+  }
+
+  private move(creature: Creature, time: number, dt: number) {
+    const { sprite, home } = creature;
+    const { player } = this;
+    const distance = Phaser.Math.Distance.Between(sprite.x, sprite.y, player.x, player.y);
+    const leashed = Phaser.Math.Distance.Between(sprite.x, sprite.y, home.x, home.y) < 600;
+    const kind = sprite.texture.key;
+    const rested = time > creature.restUntil;
+    // Moths chase the lamp; lurkers only dare to move in the dark.
+    const notices =
+      kind === 'hunter' ? distance < 320 : kind === 'moth' ? this.lampOn && distance < 420 : kind === 'lurker' ? !this.lampOn && distance < 380 : false;
+    const chasing = rested && leashed && notices;
+
+    let target = { x: home.x, y: home.y };
+    if (chasing) target = player;
+    else if (kind === 'hunter') target = { x: home.x + Math.sin(time / 1800) * 220, y: home.y + Math.sin(time / 900) * 40 };
+    else if (kind === 'spiker') target = { x: home.x + Math.sin(time / 1500 + home.x) * 180, y: home.y + Math.cos(time / 1100 + home.x) * 120 };
+    else if (kind === 'moth') target = { x: home.x + Math.sin(time / 1300) * 90, y: home.y + Math.sin(time / 700) * 60 };
+
+    const step = new Phaser.Math.Vector2(target.x - sprite.x, target.y - sprite.y);
+    if (step.length() > 4) {
+      const speed = chasing ? (kind === 'hunter' ? 190 : 170) : 90;
+      step.normalize().scale(speed * dt);
+      sprite.x += step.x;
+      sprite.y += step.y;
+      sprite.setFlipX(step.x < 0);
+      if (kind === 'hunter') this.collideCircles(sprite, 26);
+    }
+    if (rested && distance < (kind === 'hunter' ? 46 : 34)) {
+      creature.restUntil = time + 3000;
+      if (kind === 'hunter') {
+        this.oxygen = Math.max(0, this.oxygen - 12);
+        this.hurt(20, 'Bị cắn, mất 20 máu và 12 dưỡng khí', time);
+      } else this.hurt(20, kind === 'spiker' ? 'Đâm phải gai, mất 20 máu' : 'Bị tấn công, mất 20 máu', time);
+    }
+  }
+
+  private collect(time: number) {
+    const { trip, state } = this.context;
+    this.items = this.items.filter(({ sprite, kind, readyAt }) => {
+      if (time < readyAt || Phaser.Math.Distance.Between(sprite.x, sprite.y, this.player.x, this.player.y) > 34) return true;
+      if (trip.cargo.length >= capacity(state)) {
+        this.warn('Khoang đầy, bấm Q để bỏ món vừa nhặt', time);
+        return true;
+      }
+      trip.cargo.push(kind);
+      this.context.sound('pickup');
+      sprite.destroy();
+      return false;
+    });
+  }
+
+  private light(dt: number) {
+    if (!this.shade) return;
+    this.battery = this.atShip() ? 100 : Math.max(0, this.battery - (this.lampOn ? 1.4 * dt : 0));
+    if (this.battery <= 0) this.lampOn = false;
+    this.shade.setPosition(this.player.x, this.player.y).setTexture(this.lampOn ? 'lamp-on' : 'lamp-off');
+  }
+}

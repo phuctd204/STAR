@@ -1,14 +1,16 @@
 import * as THREE from 'three';
 import { PointerLockControls } from 'three/addons/controls/PointerLockControls.js';
-import { SPECIES } from './game.ts';
+import { SPECIES, type Mishap } from './game.ts';
 
-const HALF_ROOM = 7;
+const HALF_ROOM = 8;
 const EYE_HEIGHT = 1.7;
-const SPEED = 4;
-const REACH = 2.4;
+const SPEED = 4.5;
+const REACH = 2.6;
+
+export type SpotId = 'airlock' | 'lab' | 'kitchen' | 'counter' | 'generator' | 'bunk';
 
 export interface Spot {
-  id: 'airlock' | 'lab' | 'kitchen' | 'counter';
+  id: SpotId;
   label: string;
   position: THREE.Vector3;
 }
@@ -16,22 +18,27 @@ export interface Spot {
 export class Station {
   private renderer = new THREE.WebGLRenderer({ antialias: true });
   private scene = new THREE.Scene();
-  private camera = new THREE.PerspectiveCamera(70, 1, 0.1, 100);
+  private camera = new THREE.PerspectiveCamera(70, 1, 0.1, 200);
   private controls: PointerLockControls;
   private keys = new Set<string>();
   private spots: Spot[] = [];
   private customer = new THREE.Group();
   private skin = new THREE.MeshLambertMaterial();
-  private nextSpecies = 0;
+  private steam: THREE.Mesh[] = [];
+  private hologram!: THREE.Mesh;
+  private core!: THREE.Mesh;
+  private corePower = new THREE.PointLight(0x7fd8ff, 4, 8);
+  private upcoming: number | null = null;
   private reaction = 0;
-  private floating = false;
+  private mishap: Mishap | null = null;
+  private time = 0;
 
   constructor(parent: HTMLElement) {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     parent.appendChild(this.renderer.domElement);
     this.controls = new PointerLockControls(this.camera, this.renderer.domElement);
     this.renderer.domElement.addEventListener('click', () => this.controls.lock());
-    this.camera.position.set(0, EYE_HEIGHT, 3);
+    this.camera.position.set(0, EYE_HEIGHT, 1);
     this.build();
     window.addEventListener('keydown', (e) => this.keys.add(e.code));
     window.addEventListener('keyup', (e) => this.keys.delete(e.code));
@@ -40,67 +47,185 @@ export class Station {
     this.resize();
   }
 
+  private add(geometry: THREE.BufferGeometry, color: number | THREE.Material, x: number, y: number, z: number) {
+    const material = typeof color === 'number' ? new THREE.MeshLambertMaterial({ color }) : color;
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.position.set(x, y, z);
+    this.scene.add(mesh);
+    return mesh;
+  }
+
+  private box(w: number, h: number, d: number, color: number, x: number, y: number, z: number) {
+    return this.add(new THREE.BoxGeometry(w, h, d), color, x, y, z);
+  }
+
+  private cylinder(radius: number, height: number, color: number, x: number, y: number, z: number) {
+    return this.add(new THREE.CylinderGeometry(radius, radius, height, 16), color, x, y, z);
+  }
+
+  private glow(color: number) {
+    return new THREE.MeshBasicMaterial({ color });
+  }
+
+  private label(text: string, x: number, y: number, z: number) {
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 96;
+    const context = canvas.getContext('2d')!;
+    context.font = '500 46px system-ui, sans-serif';
+    context.textAlign = 'center';
+    context.textBaseline = 'middle';
+    context.fillStyle = '#e6edf3';
+    context.fillText(text, 256, 48);
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture }));
+    sprite.scale.set(2, 0.375, 1);
+    sprite.position.set(x, y, z);
+    this.scene.add(sprite);
+  }
+
+  private spot(id: SpotId, label: string, x: number, z: number, height: number) {
+    this.spots.push({ id, label, position: new THREE.Vector3(x, EYE_HEIGHT, z) });
+    this.label(label, x, height, z);
+  }
+
   private build() {
-    this.scene.background = new THREE.Color(0x05080c);
-    this.scene.add(new THREE.HemisphereLight(0xcfe0ff, 0x39424e, 2));
-    const lamp = new THREE.PointLight(0xffe2b8, 30);
-    lamp.position.set(0, 3, 0);
-    this.scene.add(lamp);
+    this.scene.background = new THREE.Color(0x05070f);
+    this.scene.add(new THREE.HemisphereLight(0xcfe0ff, 0x39424e, 1.7));
+    for (const [x, z] of [[-4, -3], [4, -3], [0, 4]]) {
+      const lamp = new THREE.PointLight(0xffe2b8, 16);
+      lamp.position.set(x, 3.4, z);
+      this.scene.add(lamp);
+      this.add(new THREE.BoxGeometry(1.4, 0.06, 0.4), this.glow(0xfff0d6), x, 3.97, z);
+    }
 
     const size = HALF_ROOM * 2;
     this.box(size, 0.2, size, 0x3a4450, 0, -0.1, 0);
-    this.box(size, 4, 0.2, 0x56616e, 0, 2, -HALF_ROOM);
-    this.box(size, 4, 0.2, 0x56616e, 0, 2, HALF_ROOM);
-    this.box(0.2, 4, size, 0x4c5764, -HALF_ROOM, 2, 0);
-    this.box(0.2, 4, size, 0x4c5764, HALF_ROOM, 2, 0);
+    this.box(size, 0.2, size, 0x2a313b, 0, 4.1, 0);
+    for (let i = -6; i <= 6; i += 2) {
+      this.box(size, 0.01, 0.03, 0x2c343f, 0, 0.006, i);
+      this.box(0.03, 0.01, size, 0x2c343f, i, 0.007, 0);
+    }
+    for (const side of [-1, 1]) {
+      this.box(size, 4, 0.2, 0x56616e, 0, 2, side * HALF_ROOM);
+      this.box(0.2, 4, size, 0x4c5764, side * HALF_ROOM, 2, 0);
+      this.cylinder(0.12, size, 0x6b7785, side * 7.7, 3.6, 0).rotation.x = Math.PI / 2;
+      for (const x of [-7.8, 7.8]) this.box(0.4, 4, 0.4, 0x6b7785, x, 2, side * 7.8);
+    }
 
-    this.spot('airlock', 'Cửa khoang đổ bộ', 0x4fa3c7, 1.8, 2.8, 0.3, 0, 1.4, -6.8);
-    this.spot('lab', 'Bàn phân tích', 0x7d8fe0, 1.2, 1, 2.6, -5.8, 0.5, 0);
-    this.spot('kitchen', 'Bếp', 0xc9784f, 1.2, 1, 2.6, 5.8, 0.5, -2);
-    this.spot('counter', 'Quầy phục vụ', 0x9c7a55, 4, 1.1, 0.8, 1.5, 0.55, 5);
+    // Windows onto space, with stars and a planet.
+    for (const x of [-4.5, 4.5]) {
+      this.box(3.4, 1.9, 0.08, 0x6b7785, x, 2.2, -7.86);
+      this.add(new THREE.PlaneGeometry(3.1, 1.6), this.glow(0x050912), x, 2.2, -7.81);
+      for (let i = 0; i < 40; i++) {
+        this.add(new THREE.PlaneGeometry(0.02, 0.02), this.glow(0xdfe8f0), x - 1.5 + Math.random() * 3, 1.45 + Math.random() * 1.5, -7.8);
+      }
+    }
+    this.add(new THREE.CircleGeometry(0.42, 32), this.glow(0x2f7fb0), 3.7, 2.35, -7.79);
+
+    // Airlock.
+    this.box(2.2, 3.1, 0.2, 0x8d99a6, 0, 1.55, -7.85);
+    this.box(1.8, 2.8, 0.1, 0x3f89aa, 0, 1.4, -7.72);
+    this.box(0.04, 2.8, 0.02, 0x1d3f50, 0, 1.4, -7.66);
+    this.add(new THREE.CircleGeometry(0.16, 24), this.glow(0x8ee6a8), 1.35, 1.6, -7.74);
+    this.spot('airlock', 'Cửa khoang', 0, -7, 3.4);
+
+    // Analysis table with a turning sample.
+    this.box(1.3, 0.12, 2.8, 0x8d99a6, -6.8, 0.95, -2);
+    for (const dz of [-1.2, 1.2]) this.box(1.1, 0.9, 0.16, 0x56616e, -6.8, 0.45, -2 + dz);
+    this.hologram = this.add(new THREE.IcosahedronGeometry(0.28, 0), new THREE.MeshBasicMaterial({ color: 0x8fa4ff, wireframe: true }), -6.8, 1.55, -2);
+    for (const dz of [-0.9, 0.8]) {
+      this.cylinder(0.14, 0.4, 0x7d8fe0, -6.8, 1.2, -2 + dz);
+      this.cylinder(0.08, 0.1, 0xdfe6ee, -6.8, 1.45, -2 + dz);
+    }
+    this.spot('lab', 'Bàn phân tích', -6.8, -2, 2.4);
+
+    // Kitchen: stove, pot, steam and shelves.
+    this.box(1.3, 1, 2.8, 0xa85f3c, 6.8, 0.5, -2);
+    this.box(1.35, 0.08, 2.85, 0x2f3b48, 6.8, 1.04, -2);
+    this.cylinder(0.42, 0.5, 0x8d99a6, 6.8, 1.33, -2.5);
+    this.add(new THREE.CircleGeometry(0.38, 24), this.glow(0xd9a066), 6.8, 1.59, -2.5).rotation.x = -Math.PI / 2;
+    this.add(new THREE.CircleGeometry(0.3, 24), this.glow(0xff8a4c), 6.8, 1.085, -1.2).rotation.x = -Math.PI / 2;
+    const jars = [0x8ee6a8, 0xd9a066, 0xdfe8f0, 0xf08a8a, 0xc9a2f0, 0x9fbf5a];
+    for (const y of [1.9, 2.5]) {
+      this.box(0.4, 0.06, 2.6, 0x6b5a48, 7.7, y, -2);
+      jars.forEach((color, i) => this.cylinder(0.11, 0.3, color, 7.7, y + 0.18, -3 + i * 0.4));
+    }
+    const vapor = new THREE.MeshBasicMaterial({ color: 0xdfe6ee, transparent: true, opacity: 0.18 });
+    this.steam = [0, 1, 2].map((i) => this.add(new THREE.SphereGeometry(0.16, 10, 8), vapor, 6.8, 1.8 + i * 0.3, -2.5));
+    this.spot('kitchen', 'Bếp', 6.8, -2, 3);
+
+    // Generator with a glowing core.
+    this.cylinder(0.75, 0.4, 0x56616e, -6.6, 0.2, 4);
+    this.cylinder(0.75, 0.3, 0x56616e, -6.6, 2.35, 4);
+    this.core = this.add(new THREE.CylinderGeometry(0.42, 0.42, 1.8, 16), this.glow(0x7fd8ff), -6.6, 1.3, 4);
+    this.corePower.position.set(-5.8, 1.4, 4);
+    this.scene.add(this.corePower);
+    this.spot('generator', 'Máy phát', -6.6, 4, 3);
+
+    // Bunk.
+    this.box(1.5, 0.45, 2.6, 0x6b5a48, 6.8, 0.23, 4);
+    this.box(1.4, 0.22, 2.5, 0x52708c, 6.8, 0.56, 4);
+    this.box(1.1, 0.18, 0.55, 0xdfe6ee, 6.8, 0.74, 4.85);
+    this.spot('bunk', 'Giường nghỉ', 6.8, 4, 1.9);
+
+    // Counter, stools and the current customer.
+    this.box(4.6, 1.05, 0.8, 0x7a5f43, 0, 0.53, 5.2);
+    this.box(4.8, 0.1, 1, 0xb48d62, 0, 1.11, 5.2);
+    for (const x of [-1.6, 0, 1.6]) {
+      this.cylinder(0.06, 0.6, 0x6b7785, x, 0.3, 4.2);
+      this.cylinder(0.28, 0.1, 0xa85f3c, x, 0.64, 4.2);
+    }
+    this.spots.push({ id: 'counter', label: 'Quầy phục vụ', position: new THREE.Vector3(0, EYE_HEIGHT, 4.6) });
+    this.label('Quầy phục vụ', 0, 2.8, 5.2);
 
     const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.35, 0.7, 4, 12), this.skin);
-    body.position.y = 0.7;
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.32, 16, 12), this.skin);
-    head.position.y = 1.65;
-    const eye = new THREE.MeshBasicMaterial({ color: 0x10151b });
+    body.position.y = 0.9;
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.34, 16, 12), this.skin);
+    head.position.y = 1.85;
     this.customer.add(body, head);
-    for (const x of [-0.12, 0.12]) {
-      const ball = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 8), eye);
-      ball.position.set(x, 1.7, -0.29);
+    const eye = this.glow(0x10151b);
+    for (const x of [-0.13, 0.13]) {
+      const ball = new THREE.Mesh(new THREE.SphereGeometry(0.065, 8, 8), eye);
+      ball.position.set(x, 1.9, -0.31);
       this.customer.add(ball);
     }
-    this.customer.position.set(1.5, 0, 6);
+    this.customer.position.set(0, 0, 6.3);
     this.scene.add(this.customer);
   }
 
-  setCustomer(species: number) {
-    this.nextSpecies = species;
+  /** Shows who is waiting at the counter, or nobody once the shop has closed. */
+  setCustomer(species: number | null) {
     this.reaction = 0;
-    this.floating = false;
+    this.mishap = null;
+    this.customer.visible = species !== null;
+    if (species === null) return;
     this.customer.position.y = 0;
-    this.customer.scale.setScalar(species === 0 ? 0.9 : 1.1);
+    this.customer.rotation.y = 0;
+    this.customer.scale.setScalar([0.85, 1.1, 0.95, 1][species]);
     this.skin.color.setHex(SPECIES[species].color);
   }
 
   /** Shows how the last dish went down, then lets the next customer in. */
-  react(mishap: boolean, served: number, next: number) {
-    this.nextSpecies = next;
+  react(mishap: Mishap | null, next: number | null) {
     this.reaction = 2.5;
-    // Species 0 turns purple after a bad dish, species 1 floats to the ceiling.
-    this.floating = mishap && served === 1;
-    if (mishap && served === 0) this.skin.color.setHex(0x9b5fd0);
+    this.mishap = mishap;
+    this.upcoming = next;
+    if (mishap === 'purple') this.skin.color.setHex(0x9b5fd0);
+    if (mishap === 'shrink') this.customer.scale.multiplyScalar(0.5);
   }
 
-  private box(w: number, h: number, d: number, color: number, x: number, y: number, z: number) {
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshLambertMaterial({ color }));
-    mesh.position.set(x, y, z);
-    this.scene.add(mesh);
+  /** Turns the player to look at the customer. */
+  faceCustomer() {
+    this.camera.lookAt(this.customer.position.x, 1.4, this.customer.position.z);
   }
 
-  private spot(id: Spot['id'], label: string, color: number, w: number, h: number, d: number, x: number, y: number, z: number) {
-    this.box(w, h, d, color, x, y, z);
-    this.spots.push({ id, label, position: new THREE.Vector3(x, EYE_HEIGHT, z) });
+  /** The core dims as station energy runs out. */
+  setEnergy(energy: number) {
+    const level = 0.15 + (energy / 100) * 0.85;
+    (this.core.material as THREE.MeshBasicMaterial).color.setHex(0x7fd8ff).multiplyScalar(level);
+    this.corePower.intensity = 6 * level;
   }
 
   private resize() {
@@ -117,21 +242,23 @@ export class Station {
       .sort((a, b) => a.position.distanceTo(p) - b.position.distanceTo(p))[0];
   }
 
-  /** Turns the player to look at the customer. */
-  faceCustomer() {
-    this.camera.lookAt(this.customer.position.x, 1.3, this.customer.position.z);
-  }
-
   release() {
     this.controls.unlock();
     this.keys.clear();
   }
 
   update(dt: number, canMove: boolean) {
+    this.time += dt;
+    this.hologram.rotation.y += dt;
+    this.hologram.rotation.x += dt * 0.4;
+    this.steam.forEach((puff, i) => {
+      puff.position.y = 1.7 + ((this.time * 0.4 + i / 3) % 1) * 1.1;
+    });
     if (this.reaction > 0) {
       this.reaction -= dt;
-      if (this.floating) this.customer.position.y += dt * 0.7;
-      if (this.reaction <= 0) this.setCustomer(this.nextSpecies);
+      if (this.mishap === 'float') this.customer.position.y += dt * 0.7;
+      if (this.mishap === 'spin') this.customer.rotation.y += dt * 14;
+      if (this.reaction <= 0) this.setCustomer(this.upcoming);
     }
     if (!canMove) this.keys.clear();
     const axis = (plus: string, minus: string) => Number(this.keys.has(plus)) - Number(this.keys.has(minus));
@@ -144,7 +271,8 @@ export class Station {
       const limit = HALF_ROOM - 0.6;
       const p = this.camera.position;
       p.x = THREE.MathUtils.clamp(p.x, -limit, limit);
-      p.z = THREE.MathUtils.clamp(p.z, -limit, limit);
+      // The counter keeps the player on their own side of it.
+      p.z = THREE.MathUtils.clamp(p.z, -limit, Math.abs(p.x) < 2.8 ? 4.4 : limit);
     }
     this.renderer.render(this.scene, this.camera);
   }

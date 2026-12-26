@@ -9,7 +9,7 @@ body {
 }
 
 #station,
-#dive {
+#trip {
   position: fixed;
   inset: 0;
 }
