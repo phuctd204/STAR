@@ -4,6 +4,13 @@ import * as G from '../src/game.ts';
 import { RECIPES, recipeById } from '../src/recipes.ts';
 import { parseSettings } from '../src/settings.ts';
 
+/** Cooks, boxes and hands over in one step. */
+const deliver = (state: G.State, id: string, quality: G.Quality = 1) => {
+  G.cook(state, id, quality);
+  G.packDish(state);
+  return G.serve(state)!;
+};
+
 /** Fills the store with enough of everything to cook any recipe a few times. */
 const stocked = () => {
   const state = G.newState();
@@ -46,14 +53,12 @@ test('cooking follows the recipe and needs every ingredient', () => {
 test('only the dish that was ordered is paid for', () => {
   const state = stocked();
   const order = G.currentOrder(state);
-  G.cook(state, order.id);
-  const right = G.serve(state)!;
+  const right = deliver(state, order.id);
   assert.equal(right.pay, G.price(order));
   assert.equal(right.mishap, false);
 
   const next = G.currentOrder(state);
-  G.cook(state, RECIPES.find((r) => r.starter && r.id !== next.id)!.id);
-  const wrong = G.serve(state)!;
+  const wrong = deliver(state, RECIPES.find((r) => r.starter && r.id !== next.id)!.id);
   assert.equal(wrong.pay, 0);
   assert.equal(wrong.mishap, true);
 });
@@ -61,12 +66,10 @@ test('only the dish that was ordered is paid for', () => {
 test('cooking quality changes the pay and perfect dishes build friendship faster', () => {
   const state = stocked();
   const order = G.currentOrder(state);
-  G.cook(state, order.id, 0);
-  const burnt = G.serve(state)!;
+  const burnt = deliver(state, order.id, 0);
   assert.equal(burnt.pay, Math.round(G.price(order) / 2));
   assert.equal(state.friends[burnt.species], 0);
-  G.cook(state, G.currentOrder(state).id, 2);
-  const perfect = G.serve(state)!;
+  const perfect = deliver(state, G.currentOrder(state).id, 2);
   assert.equal(state.friends[perfect.species], 2);
 });
 
@@ -113,8 +116,8 @@ test('ship modules are bought in order and open the far planets', () => {
   assert.equal(G.fitModule(state), false);
   assert.equal(state.money, 1000 - 60 - 160 - 320);
   assert.ok(G.canReach(state, 'ember'));
-  const visitors = new Set(Array.from({ length: 5 }, (_, visits) => G.customerIndex({ ...state, visits })));
-  assert.equal(visitors.size, 5);
+  const visitors = new Set(Array.from({ length: G.SPECIES.length }, (_, visits) => G.customerIndex({ ...state, visits })));
+  assert.equal(visitors.size, G.SPECIES.length);
 });
 
 test('happy customers give clues, limited by the ship modules fitted', () => {
@@ -122,8 +125,7 @@ test('happy customers give clues, limited by the ship modules fitted', () => {
   const eat = () => {
     state.storage = state.storage.map(() => 9);
     state.servedToday = 0;
-    G.cook(state, G.currentOrder(state).id);
-    G.serve(state);
+    deliver(state, G.currentOrder(state).id);
   };
   for (let i = 0; i < 10; i++) eat();
   assert.equal(state.clues, 2);
@@ -138,6 +140,8 @@ test('the marker follows the current task', () => {
   for (const kind of G.currentOrder(state).needs) state.storage[kind] = 1;
   assert.equal(G.task(state).stop, 'kitchen');
   state.dish = G.currentOrder(state).id;
+  assert.equal(G.task(state).stop, 'packing');
+  assert.equal(G.packDish(state), true);
   assert.equal(G.task(state).stop, 'counter');
   state.dish = null;
   state.money = 60;
@@ -261,6 +265,71 @@ test('guardians and wrecks return the next day', () => {
   G.endDay(state);
   assert.deepEqual(state.bossDown, []);
   assert.deepEqual(state.salvaged, []);
+});
+
+test('a dish must be boxed before it can be handed over', () => {
+  const state = stocked();
+  G.cook(state, G.currentOrder(state).id);
+  assert.equal(G.serve(state), null);
+  assert.equal(G.packDish(state), true);
+  assert.equal(G.packDish(state), false);
+  assert.ok(G.serve(state));
+  assert.equal(state.packed, false);
+});
+
+test('right dishes in a row raise the tip and the rating', () => {
+  const state = stocked();
+  const tips = [];
+  for (let i = 0; i < 3; i++) {
+    state.decor = [];
+    state.friends = state.friends.map(() => 0);
+    tips.push(deliver(state, G.currentOrder(state).id, 2).tip);
+  }
+  assert.deepEqual(tips, [0, 2, 4]);
+  assert.equal(G.stars(state), 2);
+  assert.equal(state.today.served, 3);
+  state.servedToday = 0;
+  G.refuse(state);
+  assert.equal(state.streak, 0);
+  assert.equal(state.reputation, 5);
+});
+
+test('the special of the day pays half again and can always be cooked', () => {
+  const state = G.newState();
+  const special = recipeById(state.special)!;
+  assert.equal(G.priceToday(state, special), Math.round(G.price(special) * 1.5));
+  for (let day = 0; day < 30; day++) {
+    G.endDay(state);
+    const next = recipeById(state.special)!;
+    assert.ok(G.isKnown(state, next) && next.needs.every((k) => G.canReach(state, G.INGREDIENTS[k].planet)), next.name);
+  }
+});
+
+test('the garden grows a sample into three overnight', () => {
+  const state = G.newState();
+  state.storage[0] = 1;
+  assert.equal(G.plant(state, 2, 0), false);
+  assert.equal(G.plant(state, 0, 0), true);
+  assert.equal(G.harvest(state, 0), false);
+  G.endDay(state);
+  assert.equal(G.task(state).stop, 'garden');
+  assert.equal(G.harvest(state, 0), true);
+  assert.equal(state.storage[0], G.HARVEST);
+  state.money = 200;
+  assert.equal(G.buyPot(state), true);
+  assert.equal(G.buyPot(state), true);
+  assert.equal(G.buyPot(state), false);
+  assert.equal(state.money, 60);
+  state.storage[14] = 1;
+  assert.equal(G.plant(state, 0, 14), false);
+});
+
+test('garden, rating and the boxed dish survive a save', () => {
+  const state = G.newState();
+  Object.assign(state, { dish: 'pho-tao', packed: true, reputation: 9, streak: 2, potCount: 3, harvests: 4, stoveLevel: 1 });
+  state.pots[1] = { kind: 5, day: 1 };
+  state.today.earned = 40;
+  assert.deepEqual(G.parseSave(JSON.stringify(state)), state);
 });
 
 test('bad stored settings fall back to the defaults', () => {

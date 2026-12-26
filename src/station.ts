@@ -2,6 +2,9 @@ import * as THREE from 'three';
 import { PointerLockControls } from 'three/addons/controls/PointerLockControls.js';
 import { Bay, type OrderCard } from './bay.ts';
 import type { Mishap } from './game.ts';
+import { analyzer, garden, kitchen, noticeBoard, type Notice } from './furniture.ts';
+import type { Pot } from './game.ts';
+import { Line, type PackStep } from './line.ts';
 import { decorModel } from './models.ts';
 import type { Recipe } from './recipes.ts';
 import { ceilingMaterial, dressRoom, floorMaterial, wallMaterial } from './room.ts';
@@ -13,10 +16,12 @@ const SPEED = 4.5;
 const REACH = 2.6;
 /** Furniture the player cannot walk through, as centre and half size on the floor. */
 const SOLIDS = [
-  [-6.8, -2, 0.85, 1.6],
-  [6.8, -2, 0.85, 1.6],
-  [-6.6, 4, 0.95, 0.95],
-  [6.8, 4, 0.95, 1.5],
+  [-6.8, -2, 0.95, 1.75], // analysis console
+  [6.8, -2, 0.95, 1.5], // bunk
+  [-6.6, 4, 0.95, 0.95], // generator
+  [7.4, 3.6, 0.75, 1.35], // garden
+  [3.85, 7.4, 2.0, 0.75], // galley and the head of the belt
+  [2.95, 8.9, 1.2, 0.85], // packing table
 ];
 
 /** The floor the player may stand on: the main room, the doorway and the near side of the bay. */
@@ -27,7 +32,7 @@ function walkable(x: number, z: number) {
   return room || doorway || bay;
 }
 
-export type SpotId = 'airlock' | 'lab' | 'kitchen' | 'counter' | 'generator' | 'bunk' | 'board';
+export type SpotId = 'airlock' | 'lab' | 'kitchen' | 'packing' | 'counter' | 'generator' | 'bunk' | 'board' | 'garden';
 
 export interface Spot {
   id: SpotId;
@@ -44,14 +49,17 @@ export class Station {
   private spots: Spot[] = [];
   private bay!: Bay;
   private decor = new Map<string, THREE.Group>();
-  private steam: THREE.Mesh[] = [];
-  private hologram!: THREE.Mesh;
+  private line!: Line;
+  private animations: ((time: number) => void)[] = [];
+  private drawNotice!: (info: Notice) => void;
+  private drawGarden!: (pots: (Pot | null)[], unlocked: number, day: number) => void;
+  private held = new THREE.Group();
   private core!: THREE.Mesh;
   private corePower = new THREE.PointLight(0x7fd8ff, 4, 8);
   private time = 0;
-  private animateRoom: (time: number) => void = () => {};
   private marker = new THREE.Mesh(new THREE.OctahedronGeometry(0.16), new THREE.MeshBasicMaterial({ color: 0xffd25e, depthTest: false, transparent: true }));
   private markerHeight = new Map<SpotId, number>();
+  private markerAt = new Map<SpotId, [number, number]>();
   private goal: SpotId | null = null;
 
   constructor(parent: HTMLElement) {
@@ -130,10 +138,12 @@ export class Station {
     this.scene.add(sprite);
   }
 
-  private spot(id: SpotId, label: string, x: number, z: number, height: number) {
+  /** A place to use, with its name floating over the object itself. */
+  private spot(id: SpotId, label: string, x: number, z: number, height: number, labelX = x, labelZ = z) {
     this.spots.push({ id, label, position: new THREE.Vector3(x, EYE_HEIGHT, z) });
-    this.label(label, x, height, z);
+    this.label(label, labelX, height, labelZ);
     this.markerHeight.set(id, height + 0.4);
+    this.markerAt.set(id, [labelX, labelZ]);
   }
 
   private build() {
@@ -164,7 +174,17 @@ export class Station {
     for (const x of [-1.3, 1.3]) this.box(0.25, 3, 0.4, 0xb96f45, x, 1.5, HALF_ROOM);
     this.box(2.85, 0.2, 0.4, 0xb96f45, 0, 3.05, HALF_ROOM);
     this.label('Khoang phục vụ', 0, 3.45, 7.65);
-    this.bay = new Bay(this.scene);    this.animateRoom = dressRoom(this.scene);
+    this.bay = new Bay(this.scene);
+    this.line = new Line(this.scene);
+    this.animations.push(dressRoom(this.scene), kitchen(this.scene), analyzer(this.scene));
+    this.drawNotice = noticeBoard(this.scene);
+    this.drawGarden = garden(this.scene);
+    // What the player carries rides along with the view.
+    this.held.position.set(0.36, -0.4, -0.9);
+    this.held.rotation.set(0.25, -0.5, 0);
+    this.held.scale.setScalar(0.42);
+    this.camera.add(this.held);
+    this.scene.add(this.camera);
     this.marker.renderOrder = 10;
     this.marker.visible = false;
     this.scene.add(this.marker);
@@ -176,30 +196,9 @@ export class Station {
     this.add(new THREE.CircleGeometry(0.16, 24), this.glow(0x8ee6a8), 1.35, 1.6, -7.74);
     this.spot('airlock', 'Cửa khoang', 0, -7, 3.4);
 
-    // Analysis table with a turning sample.
-    this.box(1.3, 0.12, 2.8, 0x8d99a6, -6.8, 0.95, -2);
-    for (const dz of [-1.2, 1.2]) this.box(1.1, 0.9, 0.16, 0x56616e, -6.8, 0.45, -2 + dz);
-    this.hologram = this.add(new THREE.IcosahedronGeometry(0.28, 0), new THREE.MeshBasicMaterial({ color: 0x8fa4ff, wireframe: true }), -6.8, 1.55, -2);
-    for (const dz of [-0.9, 0.8]) {
-      this.cylinder(0.14, 0.4, 0x7d8fe0, -6.8, 1.2, -2 + dz);
-      this.cylinder(0.08, 0.1, 0xdfe6ee, -6.8, 1.45, -2 + dz);
-    }
-    this.spot('lab', 'Bàn phân tích', -6.8, -2, 2.4);
-
-    // Kitchen: stove, pot, steam and shelves.
-    this.box(1.3, 1, 2.8, 0xa85f3c, 6.8, 0.5, -2);
-    this.box(1.35, 0.08, 2.85, 0x2f3b48, 6.8, 1.04, -2);
-    this.cylinder(0.42, 0.5, 0x8d99a6, 6.8, 1.33, -2.5);
-    this.add(new THREE.CircleGeometry(0.38, 24), this.glow(0xd9a066), 6.8, 1.59, -2.5).rotation.x = -Math.PI / 2;
-    this.add(new THREE.CircleGeometry(0.3, 24), this.glow(0xff8a4c), 6.8, 1.085, -1.2).rotation.x = -Math.PI / 2;
-    const jars = [0x8ee6a8, 0xd9a066, 0xdfe8f0, 0xf08a8a, 0xc9a2f0, 0x9fbf5a];
-    for (const y of [1.9, 2.5]) {
-      this.box(0.4, 0.06, 2.6, 0x6b5a48, 7.7, y, -2);
-      jars.forEach((color, i) => this.cylinder(0.11, 0.3, color, 7.7, y + 0.18, -3 + i * 0.4));
-    }
-    const vapor = new THREE.MeshBasicMaterial({ color: 0xdfe6ee, transparent: true, opacity: 0.18 });
-    this.steam = [0, 1, 2].map((i) => this.add(new THREE.SphereGeometry(0.16, 10, 8), vapor, 6.8, 1.8 + i * 0.3, -2.5));
-    this.spot('kitchen', 'Bếp', 6.8, -2, 3);
+    this.spot('lab', 'Bàn phân tích', -6.3, -2, 3.25, -6.8);
+    this.spot('kitchen', 'Bếp', 4.1, 6.3, 3.05, 4.3, 7.1);
+    this.spot('garden', 'Vườn thủy canh', 6.6, 3.6, 2.75, 7.2);
 
     // Generator with a glowing core.
     this.cylinder(0.75, 0.4, 0x56616e, -6.6, 0.2, 4);
@@ -210,19 +209,17 @@ export class Station {
     this.spot('generator', 'Máy phát', -6.6, 4, 3);
 
     // Bunk.
-    this.box(1.5, 0.45, 2.6, 0x6b5a48, 6.8, 0.23, 4);
-    this.box(1.4, 0.22, 2.5, 0x52708c, 6.8, 0.56, 4);
-    this.box(1.1, 0.18, 0.55, 0xdfe6ee, 6.8, 0.74, 4.85);
-    this.spot('bunk', 'Giường nghỉ', 6.8, 4, 1.9);
+    this.box(1.5, 0.45, 2.6, 0x6b5a48, 6.8, 0.23, -2);
+    this.box(1.4, 0.22, 2.5, 0x52708c, 6.8, 0.56, -2);
+    this.box(1.1, 0.18, 0.55, 0xdfe6ee, 6.8, 0.74, -1.15);
+    this.spot('bunk', 'Giường nghỉ', 6.8, -2, 1.9);
 
-    // Bulletin board with the day's order and decorations for sale.
-    this.box(0.1, 1.5, 2.2, 0x6b5a48, -7.84, 1.9, 1.2);
-    for (const [y, z, c] of [[2.2, 0.6, 0xdfe6ee], [1.7, 1.1, 0xf2b84b], [2.1, 1.7, 0x8ee6a8], [1.5, 1.8, 0xdfe6ee]]) this.box(0.02, 0.4, 0.34, c, -7.77, y, z);
-    this.spot('board', 'Bảng tin', -7.4, 1.2, 3);
-
+    this.spot('board', 'Bảng tin', -7.2, 1.2, 3.2, -7.6);
+    this.spot('packing', 'Bàn đóng gói', 3.0, 10.1, 2.15, 3.3, 9.15);
     this.spots.push({ id: 'counter', label: 'Quầy phục vụ', position: new THREE.Vector3(0, EYE_HEIGHT, 11) });
     this.label('Quầy phục vụ', 0, 3.05, 12.3);
     this.markerHeight.set('counter', 3.45);
+    this.markerAt.set('counter', [0, 12.3]);
   }
 
   /** The species still to be served today, the one at the counter first. */
@@ -234,14 +231,38 @@ export class Station {
     this.bay.setOrder(order);
   }
 
-  /** Puts the cooked dish on the counter, or clears it. */
-  setDish(recipe: Recipe | null) {
-    this.bay.setDish(recipe);
+  /** The dish waiting on the belt or table, or boxed and in the player's hands. */
+  setDish(recipe: Recipe | null, packed: boolean) {
+    this.line.set(recipe, packed);
+    this.held.clear();
+    const parcel = this.line.parcel();
+    if (parcel) this.held.add(parcel);
   }
 
-  /** The customer leaves, with the dish if they took it, and the next ship moves up. */
-  send(mishap: Mishap | null, takesDish: boolean, queue: number[]) {
-    this.bay.send(mishap, takesDish, queue);
+  /** The customer leaves, with the parcel if they were handed one, and the next ship moves up. */
+  send(mishap: Mishap | null, parcel: Recipe | null, queue: number[]) {
+    this.bay.send(mishap, parcel, queue);
+  }
+
+  get packPrompt() {
+    return this.line.prompt();
+  }
+
+  pack(): PackStep | null {
+    return this.line.press();
+  }
+
+  setNotice(info: Notice) {
+    this.drawNotice(info);
+  }
+
+  setGarden(pots: (Pot | null)[], unlocked: number, day: number) {
+    this.drawGarden(pots, unlocked, day);
+  }
+
+  /** Turns the head to follow the dish down the belt. */
+  watchBelt() {
+    this.camera.lookAt(2.2, 0.9, 7.9);
   }
   /** Shows every decoration the player owns. */
   setDecor(owned: string[]) {
@@ -263,7 +284,9 @@ export class Station {
     this.goal = id;
     const spot = this.spots.find((s) => s.id === id);
     this.marker.visible = spot !== undefined;
-    if (spot) this.marker.position.set(spot.position.x, this.markerHeight.get(spot.id)!, spot.position.z);
+    if (!spot) return;
+    const [x, z] = this.markerAt.get(spot.id)!;
+    this.marker.position.set(x, this.markerHeight.get(spot.id)!, z);
   }
 
   /** The core dims as station energy runs out. */
@@ -294,18 +317,15 @@ export class Station {
 
   update(dt: number, canMove: boolean) {
     this.time += dt;
-    this.animateRoom(this.time);
+    for (const animate of this.animations) animate(this.time);
+    this.line.update(dt);
     this.controls.pointerSpeed = settings.look;
     if (this.goal) {
       this.marker.rotation.y += dt * 2;
       this.marker.position.y = this.markerHeight.get(this.goal)! + Math.sin(this.time * 3) * 0.08;
     }
     this.bay.update(dt, this.camera.position);
-    this.hologram.rotation.y += dt;
-    this.hologram.rotation.x += dt * 0.4;
-    this.steam.forEach((puff, i) => {
-      puff.position.y = 1.7 + ((this.time * 0.4 + i / 3) % 1) * 1.1;
-    });
+
     if (!canMove) this.keys.clear();
     const axis = (plus: string, minus: string) => Number(this.keys.has(plus)) - Number(this.keys.has(minus));
     const forward = axis('KeyW', 'KeyS');
@@ -321,7 +341,8 @@ export class Station {
         if (walkable(p.x, z)) p.z = z;
         else if (walkable(x, p.z)) p.x = x;
         else p.set(x, p.y, z);
-      }      for (const [x, z, halfW, halfD] of SOLIDS) {
+      }
+      for (const [x, z, halfW, halfD] of SOLIDS) {
         const dx = p.x - x;
         const dz = p.z - z;
         const overX = halfW - Math.abs(dx);

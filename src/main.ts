@@ -54,7 +54,18 @@ const queue = () =>
 /** Keeps the things in the station in step with the saved state. */
 function syncStation() {
   station.setEnergy(state.energy);
-  station.setDish(recipeById(state.dish) ?? null);
+  station.setDish(recipeById(state.dish) ?? null, state.packed);
+  station.setGarden(state.pots, state.potCount, state.day);
+  const delivery = G.dailyOrder(state);
+  station.setNotice({
+    color: G.INGREDIENTS[delivery.kind].color,
+    item: G.INGREDIENTS[delivery.kind].name,
+    count: delivery.count,
+    reward: delivery.reward,
+    done: state.orderDone,
+    special: recipeById(state.special)!.name,
+    stars: G.stars(state),
+  });
   station.setDecor(state.decor);
   station.setGoal(G.task(state).stop);
   if (state.servedToday >= G.CUSTOMERS_PER_DAY) station.setOrder(null);
@@ -62,7 +73,8 @@ function syncStation() {
     const recipe = G.currentOrder(state);
     station.setOrder({
       recipe,
-      price: G.price(recipe),
+      price: G.priceToday(state, recipe),
+      special: recipe.id === state.special,
       customer: G.SPECIES[G.customerIndex(state)].name,
       ingredients: recipe.needs.map((kind) => G.INGREDIENTS[kind].name),
     });
@@ -83,11 +95,16 @@ const panel = new Panel(el('panel'), {
     // Sleeping brings a new line of ships.
     if (panel.kind === 'bunk') station.setQueue(queue());
   },
-  served: ({ species, pay, mishap, correct }) => {
+  served: ({ species, dish, pay, mishap }) => {
     play(pay ? 'coin' : 'warn');
-    station.send(mishap ? G.SPECIES[species].mishap : null, correct, queue());
+    station.send(mishap ? G.SPECIES[species].mishap : null, recipeById(dish)!, queue());
   },
-  refused: () => station.send(null, false, queue()),
+  refused: () => station.send(null, null, queue()),
+  cooked: () => {
+    station.watchBelt();
+    play('belt');
+    say('Món đang theo băng chuyền sang bàn đóng gói ở khoang phục vụ', 6000);
+  },
   newGame: () => {
     state = G.newState();
     save();
@@ -212,12 +229,33 @@ window.addEventListener('keydown', (e) => {
   const spot = station.nearby();
   if (e.code !== 'KeyE' || !spot) return;
   if (spot.id === 'airlock') undock();
-  else openPanel(spot.id);
+  else if (spot.id === 'packing') packAtTable();
+  else if (spot.id === 'counter' && state.packed && state.servedToday < G.CUSTOMERS_PER_DAY) {
+    // Carrying a parcel: hand it straight over.
+    openPanel('counter');
+    panel.handOver();
+  } else openPanel(spot.id);
 });
+
+/** Each press does one thing at the packing table: fill, close, seal. */
+function packAtTable() {
+  if (!state.dish) return say('Chưa có món để đóng gói. Nấu ở bếp trước đã.');
+  if (state.packed) return say('Đã gói xong. Đem hộp ra quầy cho khách.');
+  const step = station.pack();
+  if (!step) return;
+  play(step === 'sealed' ? 'stamp' : 'box');
+  if (step !== 'sealed') return;
+  G.packDish(state);
+  save();
+  syncStation();
+  say('Đã niêm phong. Đem hộp ra quầy cho khách.');
+}
 window.addEventListener('pointerdown', unlockAudio);
 
 function stationHint() {
   const spot = station.nearby();
+  if (spot?.id === 'packing') return `E: ${station.packPrompt}`;
+  if (spot?.id === 'counter' && state.packed) return 'E: Đưa hộp cho khách';
   if (spot) return `E: ${spot.label}`;
   return isTouch() ? 'Kéo màn hình để nhìn, cần gạt để đi' : 'Nhấp chuột để nhìn, WASD để đi. H: hướng dẫn, J: sổ trạm';
 }
@@ -248,6 +286,7 @@ function frame(now: number) {
         { icon: 'coin', label: 'Xu', value: `${state.money}`, tone: 'coin' },
         { icon: 'bolt', label: 'Điện trạm', value: `${state.energy}`, fill: state.energy / 100, tone: 'power' },
         { icon: 'guest', label: 'Khách hôm nay', value: `${state.servedToday}/${G.CUSTOMERS_PER_DAY}` },
+        { icon: 'star', label: 'Sao của quán', value: `${G.stars(state)}`, tone: 'coin' },
       ],
       items: state.storage.map((n, kind): [number, number] => [kind, n]).filter(([, n]) => n > 0),
       task: G.task(state).text,
@@ -276,5 +315,5 @@ window.setTimeout(() => void loadTrips().catch(() => (loading = null)), 1500);
 
 // Lets the browser tests inspect the game. Removed from production builds.
 if (import.meta.env.DEV) {
-  Object.assign(window, { __star: { state: () => state, trip: () => trip, scene: () => trips?.active() ?? null, panel: openPanel, undock } });
+  Object.assign(window, { __star: { state: () => state, trip: () => trip, scene: () => trips?.active() ?? null, panel: openPanel, undock, station } });
 }

@@ -6,7 +6,7 @@ import { dishArt, hex, icon, ingredientIcon, type IconName } from './icons.ts';
 import { RECIPES, recipeById, type Recipe } from './recipes.ts';
 import { OPTIONS, saveSettings, settings } from './settings.ts';
 
-export type PanelKind = 'title' | 'intro' | 'help' | 'journal' | 'lab' | 'kitchen' | 'counter' | 'generator' | 'bunk' | 'board' | 'ending' | 'settings';
+export type PanelKind = 'title' | 'intro' | 'help' | 'journal' | 'lab' | 'kitchen' | 'counter' | 'generator' | 'bunk' | 'board' | 'garden' | 'ending' | 'settings';
 
 export interface PanelHooks {
   state(): G.State;
@@ -14,6 +14,8 @@ export interface PanelHooks {
   changed(): void;
   served(result: G.Served): void;
   refused(): void;
+  /** A dish has just left the stove. */
+  cooked(): void;
   newGame(): void;
   hasSave(): boolean;
   sound(name: Sound): void;
@@ -54,7 +56,10 @@ const CONTROLS: [string, string][] = [
 ];
 
 const TIPS = [
-  'Một ngày: lấy nguyên liệu, nấu đúng món khách gọi, giao ở khoang phục vụ rồi đi ngủ.',
+  'Một ngày: lấy nguyên liệu, nấu đúng món khách gọi, giao cho khách rồi đi ngủ.',
+  'Món nấu xong theo băng chuyền sang khoang phục vụ. Ở bàn đóng gói bấm E ba lần, rồi cầm hộp ra quầy.',
+  'Giao đúng món liên tiếp được thêm boa và lên sao. Món của ngày trả gấp rưỡi.',
+  'Trồng mẫu ở vườn thủy canh, ngủ một đêm rồi hái. Sổ trạm (J) có bản đồ hệ sao.',
   'Phân tích nguyên liệu để mở công thức mới trong sổ.',
   'Hành tinh xa bị chắn. Lắp mô-đun tàu ở bàn phân tích để bay qua.',
   'Mỗi hành tinh có một trùm. Xung chỉ có tác dụng khi nó đuối sức.',
@@ -72,18 +77,19 @@ const HEADERS: Record<PanelKind, [IconName, string]> = {
   generator: ['bolt', 'Máy phát'],
   bunk: ['bed', 'Giường nghỉ'],
   board: ['board', 'Bảng tin'],
+  garden: ['leaf', 'Vườn thủy canh'],
   ending: ['star', 'Đêm yên tĩnh'],
   settings: ['gear', 'Cài đặt'],
 };
 
 const TABS: Partial<Record<PanelKind, string[]>> = {
   lab: ['Mẫu vật', 'Trang bị', 'Tàu'],
-  journal: ['Công thức', 'Khách quen', 'Manh mối'],
+  journal: ['Công thức', 'Khách quen', 'Bản đồ', 'Manh mối'],
   board: ['Đơn giao', 'Trang trí', 'Thành tựu'],
 };
 
 /** Seconds for the heat marker to cross the bar and come back. Longer recipes run hotter. */
-const cookPeriod = (recipe: Recipe) => 2 - (recipe.needs.length - 2) * 0.25;
+const cookPeriod = (recipe: Recipe, stove: number) => (2 - (recipe.needs.length - 2) * 0.25) * (1 + stove * 0.15);
 
 export class Panel {
   kind: PanelKind | null = null;
@@ -122,6 +128,12 @@ export class Panel {
   /** Space catches the heat while cooking. */
   press(code: string) {
     if (code === 'Space' && this.pot) this.catchHeat();
+  }
+
+  /** Opens the counter and gives the customer the boxed dish in one move. */
+  handOver() {
+    this.open('counter');
+    this.serve();
   }
 
   private button(content: Child[], enabled: boolean, onClick: () => void, className = '') {
@@ -260,6 +272,7 @@ export class Panel {
           [
             art(known ? dishArt(recipe) : icon('lock'), 'thumb'),
             make('span', '', known ? recipe.name : '? ? ?'),
+            ...(known && recipe.id === state.special ? [art(icon('star'), 'special')] : []),
             ...(recipe.id === wanted ? [make('em', '', 'khách gọi')] : G.canCook(state, recipe) ? [art(icon('check'), 'ready')] : []),
           ],
           true,
@@ -278,7 +291,7 @@ export class Panel {
           make('h3', '', recipe.name),
           make('p', 'muted', recipe.blurb),
           make('div', 'slots', ...recipe.needs.map((kind) => this.slot(kind, 1))),
-          make('p', 'facts', coins(G.price(recipe)), make('span', '', `Canh lửa ${recipe.needs.length - 1} lần`)),
+          make('p', 'facts', coins(G.priceToday(state, recipe)), make('span', '', `Canh lửa ${recipe.needs.length - 1} lần`)),
           make('p', 'tags', ...[...G.dishProperties(recipe)].map((p) => make('span', '', G.PROPERTIES[p]))),
         ]
       : [
@@ -296,7 +309,7 @@ export class Panel {
     if (cooking && known) {
       detail.push(
         state.dish
-          ? make('p', 'muted', `Đang giữ món ${recipeById(state.dish)!.name}. Giao món đó trước đã.`)
+          ? make('p', 'muted', `Món ${recipeById(state.dish)!.name} còn chưa giao. Giao món đó trước đã.`)
           : this.button([art(icon('pot')), 'Nấu món này'], G.canCook(state, recipe), () => {
               this.pot = { id: recipe.id, since: performance.now(), catches: [] };
               this.render();
@@ -325,9 +338,53 @@ export class Panel {
           );
         });
     }
+    if (this.tab === 2) return this.map();
     return [
       make('p', 'muted', `${state.clues}/${G.CLUES.length} manh mối. Khách được ăn đúng món sẽ kể thêm.`),
       ...G.CLUES.slice(0, state.clues).map((clue) => make('article', 'card wide', make('p', '', clue))),
+    ];
+  }
+
+  /** The star system as a chart, then what each planet holds. */
+  private map(): Node[] {
+    const state = this.hooks.state();
+    const places = [
+      [190, 96],
+      [330, 188],
+      [96, 206],
+      [372, 62],
+    ];
+    const chart = G.PLANETS.map((planet, i) => {
+      const [x, y] = places[i];
+      const open = G.canReach(state, planet.id);
+      const ring = i ? `<circle cx="${x}" cy="${y}" r="34" fill="none" stroke="${['#b8a48c', '#a98be0', '#ff7a45'][i - 1]}" stroke-width="3" stroke-dasharray="${open ? '2 10' : '9 6'}" opacity="${open ? 0.45 : 1}"/>` : '';
+      return `<path d="M240 140 L${x} ${y}" stroke="#4b5779" stroke-width="2" stroke-dasharray="4 6"/>${ring}<circle cx="${x}" cy="${y}" r="20" fill="${hex(planet.color)}" opacity="${open ? 1 : 0.5}"/><text x="${x}" y="${y + 48}" text-anchor="middle">${planet.name}</text>`;
+    }).join('');
+    const station = '<g transform="translate(240 140)"><circle r="15" fill="#f2b84b"/><path d="M-24 0h48M0-24v48" stroke="#f2b84b" stroke-width="4"/></g><text x="240" y="184" text-anchor="middle">Trạm</text>';
+    return [
+      art(`<svg viewBox="0 0 480 270" fill="#f4efe2" font-size="14" font-weight="700">${chart}${station}</svg>`, 'starmap'),
+      ...G.PLANETS.map((planet, i) => {
+        const dot = make('span', 'face');
+        dot.style.background = hex(planet.color);
+        const module = G.SHIP_MODULES[i - 1];
+        return make(
+          'article',
+          'card wide',
+          make('div', 'head', dot, make('h3', '', planet.name), G.canReach(state, planet.id) ? art(icon('check'), 'ready') : art(icon('lock'))),
+          make('p', 'muted', G.canReach(state, planet.id) ? planet.rule : `Cần ${module.name}`),
+          make(
+            'div',
+            'slots',
+            ...G.INGREDIENTS.map((item, kind) => ({ item, kind }))
+              .filter(({ item }) => item.planet === planet.id)
+              .map(({ kind }) =>
+                state.analyzed[kind] || state.storage[kind] > 0
+                  ? this.slot(kind)
+                  : make('span', 'slot-group', make('span', 'slot unknown', '?'), make('small', '', G.INGREDIENTS[kind].rare ? 'Của trùm' : 'Chưa gặp')),
+              ),
+          ),
+        );
+      }),
     ];
   }
 
@@ -432,7 +489,7 @@ export class Panel {
   /** Where the heat marker is now, from 0 to 1. */
   private heat() {
     const { id, since } = this.pot!;
-    const phase = ((performance.now() - since) / 1000 / cookPeriod(recipeById(id)!)) % 1;
+    const phase = ((performance.now() - since) / 1000 / cookPeriod(recipeById(id)!, this.hooks.state().stoveLevel)) % 1;
     return phase < 0.5 ? phase * 2 : 2 - phase * 2;
   }
 
@@ -472,8 +529,10 @@ export class Panel {
     const quality = Math.min(...pot.catches) as G.Quality;
     this.pot = null;
     this.hooks.sound(quality === 2 ? 'good' : quality ? 'coin' : 'warn');
-    this.note = [`${recipeById(pot.id)!.name}: ${G.QUALITY_NAMES[quality]}. Đem ra khoang phục vụ.`];
-    this.act(() => G.cook(this.hooks.state(), pot.id, quality));
+    if (!G.cook(this.hooks.state(), pot.id, quality)) return this.render();
+    this.hooks.changed();
+    this.close();
+    this.hooks.cooked();
   }
 
   private counter(): Node[] {
@@ -494,26 +553,17 @@ export class Panel {
         art(dishArt(order), 'hero'),
         make('h3', '', order.name),
         make('div', 'slots', ...order.needs.map((kind) => this.slot(kind, dish?.id === order.id ? undefined : 1))),
-        make('p', 'facts', coins(G.price(order))),
+        make('p', 'facts', coins(G.priceToday(state, order)), order.id === state.special ? make('em', 'badge-special', 'Món của ngày') : ''),
       ),
-      make('p', 'muted', dish ? `Đang cầm: ${dish.name} (${G.QUALITY_NAMES[state.quality]})` : 'Chưa có món. Vào bếp nấu theo phiếu.'),
+      make(
+        'p',
+        'muted',
+        !dish ? 'Chưa có món. Vào bếp nấu theo phiếu.' : state.packed ? `Đang cầm hộp: ${dish.name} (${G.QUALITY_NAMES[state.quality]})` : `${dish.name} còn ở bàn đóng gói.`,
+      ),
       make(
         'div',
         'actions',
-        this.button([dish && dish.id !== order.id ? 'Đưa món khác' : 'Giao món'], dish !== undefined, () =>
-          this.act(() => {
-            const result = G.serve(state)!;
-            const guest = G.SPECIES[result.species];
-            this.note = [
-              !result.correct
-                ? `Không phải món đã gọi. ${guest.name} ${guest.mishapText} rồi bỏ đi.`
-                : `${guest.name} trả ${result.pay} xu${result.tip ? `, boa ${result.tip} xu` : ''}${result.mishap ? `, rồi ${guest.mishapText} vì món cháy` : ''}.`,
-            ];
-            if (result.story) this.note.push(`Thêm một tim. “${result.story}”`);
-            if (result.clue) this.note.push(result.clue);
-            this.hooks.served(result);
-          }),
-        'primary'),
+        this.button([dish && state.packed && dish.id !== order.id ? 'Đưa món khác' : 'Giao món'], dish !== undefined && state.packed, () => this.serve(), 'primary'),
         this.button(['Xin khất'], true, () =>
           this.act(() => {
             G.refuse(state);
@@ -521,6 +571,76 @@ export class Panel {
             this.hooks.refused();
           }),
         ),
+      ),
+    ];
+  }
+
+  private serve() {
+    const state = this.hooks.state();
+    this.act(() => {
+      const result = G.serve(state);
+      if (!result) return;
+      const guest = G.SPECIES[result.species];
+      this.note = [
+        !result.correct
+          ? `Không phải món đã gọi. ${guest.name} ${guest.mishapText} rồi bỏ đi.`
+          : `${guest.name} trả ${result.pay} xu${result.tip ? `, boa ${result.tip} xu` : ''}${result.mishap ? `, rồi ${guest.mishapText} vì món cháy` : ''}.`,
+      ];
+      if (state.streak > 1) this.note.push(`Chuỗi đúng món ×${state.streak}.`);
+      if (result.story) this.note.push(`Thêm một tim. “${result.story}”`);
+      if (result.clue) this.note.push(result.clue);
+      this.hooks.served(result);
+    });
+  }
+
+  private garden(): Node[] {
+    const state = this.hooks.state();
+    const seeds = G.INGREDIENTS.map((_, kind) => kind).filter((kind) => state.storage[kind] > 0 && !G.INGREDIENTS[kind].rare);
+    const cost = G.POT_COSTS[state.potCount - 2];
+    return [
+      make('p', 'muted', `Trồng 1 mẫu, qua một đêm hái được ${G.HARVEST}. Cây trong vườn không bị hỏng.`),
+      make(
+        'div',
+        'grid pots',
+        ...state.pots.map((pot, slot) => {
+          if (slot >= state.potCount) {
+            const next = slot === state.potCount;
+            return make('article', 'card locked-pot', art(icon('lock')), next ? this.button(['Mở chậu', coins(cost)], state.money >= cost, () => this.act(() => G.buyPot(state))) : make('p', 'muted', 'Chưa mở'));
+          }
+          if (pot) {
+            const ready = G.isGrown(state, pot);
+            return make(
+              'article',
+              `card ${ready ? 'done' : ''}`,
+              this.slot(pot.kind),
+              ready
+                ? this.button(['Hái'], true, () =>
+                    this.act(() => {
+                      G.harvest(state, slot);
+                      this.hooks.sound('pickup');
+                    }),
+                  'primary')
+                : make('p', 'muted', 'Đang lớn'),
+            );
+          }
+          return make(
+            'article',
+            'card',
+            make('p', 'muted', 'Chậu trống'),
+            make(
+              'div',
+              'seeds',
+              ...(seeds.length
+                ? seeds.map((kind) => {
+                    const seed = this.button([art(ingredientIcon(kind))], true, () => this.act(() => G.plant(state, slot, kind)), 'seed');
+                    seed.title = G.INGREDIENTS[kind].name;
+                    seed.setAttribute('aria-label', `Trồng ${G.INGREDIENTS[kind].name}`);
+                    return seed;
+                  })
+                : [make('p', 'muted', 'Kho trống')]),
+            ),
+          );
+        }),
       ),
     ];
   }
@@ -556,8 +676,19 @@ export class Panel {
 
   private bunk(): Node[] {
     const state = this.hooks.state();
+    const { served, perfect, failed, earned, tips } = state.today;
+    const line = (name: IconName, label: string, value: string) => make('div', 'tally', art(icon(name)), make('span', '', label), make('b', '', value));
     return [
-      make('p', 'lead', `Ngày ${state.day}`),
+      make('div', 'head', make('h3', '', `Ngày ${state.day}`), pips(G.stars(state), 5, 'pips rating')),
+      make(
+        'article',
+        'ticket report',
+        line('guest', 'Khách đã phục vụ', `${served}/${G.CUSTOMERS_PER_DAY}`),
+        line('check', 'Món hoàn hảo', String(perfect)),
+        line('close', 'Sai món hoặc về tay không', String(failed)),
+        line('coin', 'Thu về', String(earned)),
+        line('heart', 'Trong đó tiền boa', String(tips)),
+      ),
       make('p', 'muted', `Qua đêm, một phần ba mỗi loại mẫu (làm tròn xuống) sẽ hỏng và trạm tốn ${G.DAILY_ENERGY} điện.`),
       make(
         'div',
@@ -565,13 +696,15 @@ export class Panel {
         this.button([art(icon('bed')), 'Đi ngủ'], true, () =>
           this.act(() => {
             const spoiled = G.endDay(state);
-            this.note = [spoiled ? `Sáng ra, ${spoiled} mẫu đã hỏng.` : 'Ngủ ngon, không mẫu nào hỏng.'];
+            this.note = [
+              spoiled ? `Sáng ra, ${spoiled} mẫu đã hỏng.` : 'Ngủ ngon, không mẫu nào hỏng.',
+              `Món của ngày: ${recipeById(state.special)!.name}, giá gấp rưỡi.`,
+            ];
           }),
         'primary'),
       ),
     ];
   }
-
   private board(): Node[] {
     const state = this.hooks.state();
     if (this.tab === 0) {
@@ -585,6 +718,9 @@ export class Panel {
           this.button([state.orderDone ? 'Đã giao' : 'Giao hàng'], !state.orderDone && state.storage[order.kind] >= order.count, () => this.act(() => G.deliverOrder(state)), 'primary'),
         ),
         make('p', 'muted', 'Mỗi ngày một đơn mới.'),
+        make('article', 'card wide', make('div', 'head', art(icon('star'), 'special'), make('h3', '', `Món của ngày: ${recipeById(state.special)!.name}`)), make('p', 'muted', 'Khách gọi món này trả gấp rưỡi.')),
+        make('div', 'head', make('h3', '', 'Uy tín quán'), pips(G.stars(state), 5, 'pips rating')),
+        make('p', 'muted', 'Giao đúng món để lên sao. Mỗi sao thêm 2 xu tiền boa.'),
       ];
     }
     if (this.tab === 1) {

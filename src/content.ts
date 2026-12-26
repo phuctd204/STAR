@@ -27,6 +27,16 @@ export const STORIES: string[][] = [
     'Hỏa Diệm sắp phun. Ta đang chở dân làng đi, nhờ bạn lo bữa cho họ nhé.',
     'Cả làng an toàn. Ta chưa từng trả nợ ai tử tế, lần này thì trả.',
   ],
+  [
+    'Gọi tôi là Bác Ốc. Tôi từng vận hành lõi của một trạm giống trạm này.',
+    'Lõi cũ không hỏng đâu. Nó nhớ quá nhiều tiếng nói và không biết trả lại cho ai.',
+    'Tôi gửi cậu bản sơ đồ cuối cùng và ít tiền hưu. Đừng để trạm này im lặng một mình.',
+  ],
+  [
+    'Tôi là Phù. Chúng tôi không có nhà, chỉ có những dòng gió quen.',
+    'Gió đang đổi hướng. Cả đàn bị hút về phía trạm của bạn mỗi đêm.',
+    'Đàn tôi đã tìm được dòng gió mới. Ngọc trai này là tiền trọ cả mùa.',
+  ],
 ];
 
 export interface Decor {

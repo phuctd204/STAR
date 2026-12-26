@@ -1,8 +1,9 @@
 // The serving bay: a counter that faces open space, the order screen, and customers who arrive by ship.
 import * as THREE from 'three';
 import { SPECIES, type Mishap } from './game.ts';
+import { coinAmount } from './furniture.ts';
 import { dishArt } from './icons.ts';
-import { customerModel, dishModel } from './models.ts';
+import { customerModel, parcelModel } from './models.ts';
 import type { Recipe } from './recipes.ts';
 import { ceilingMaterial, floorMaterial, wallMaterial } from './room.ts';
 
@@ -25,6 +26,8 @@ export interface OrderCard {
   price: number;
   customer: string;
   ingredients: string[];
+  /** Today's special pays half again. */
+  special: boolean;
 }
 
 export interface Waiting {
@@ -52,7 +55,6 @@ function ship(color: number) {
 export class Bay {
   private customer = new THREE.Group();
   private skin = new THREE.MeshLambertMaterial();
-  private counterDish = new THREE.Group();
   private takeaway = new THREE.Group();
   private fleet: { model: THREE.Group; species: number }[] = [];
   private departing: THREE.Group[] = [];
@@ -66,7 +68,6 @@ export class Bay {
   private queue: number[] = [];
   private shown: string | null = null;
   private card: OrderCard | null = null;
-  private dish: Recipe | null = null;
   private time = 0;
 
   constructor(private scene: THREE.Scene) {
@@ -74,9 +75,7 @@ export class Bay {
     // The screen is painted on a canvas, so repaint it once the game's font has arrived.
     void document.fonts.load('600 40px "Baloo 2"').then(() => this.draw(this.card));
     this.customer.visible = false;
-    this.counterDish.position.set(0.6, 1.16, COUNTER_Z - 0.25);
-    this.counterDish.scale.setScalar(0.7);
-    scene.add(this.customer, this.counterDish);
+    scene.add(this.customer);
   }
 
   private add(geometry: THREE.BufferGeometry, color: number | THREE.Material, x: number, y: number, z: number) {
@@ -175,23 +174,11 @@ export class Bay {
     }
     const paint = (picture?: HTMLImageElement) => {
       frame();
-      write(card.customer, 44, 28, '#9fbfb0');
+      write(card.special ? `★ Món của ngày · ${card.customer}` : card.customer, 44, 28, card.special ? '#ffd25e' : '#9fbfb0');
       if (picture) c.drawImage(picture, 176, 66, 160, 160);
       write(card.recipe.name, 250, 44, '#ffffff');
       write(card.ingredients.join(' · '), 298, 24, '#9fbfb0');
-      // Same coin symbol as the HUD, then the amount.
-      write(String(card.price), 350, 50, '#ffd25e');
-      const coin = 256 - c.measureText(String(card.price)).width / 2 - 30;
-      c.strokeStyle = '#ffd25e';
-      c.lineWidth = 4;
-      c.beginPath();
-      c.arc(coin, 350, 17, 0, Math.PI * 2);
-      c.moveTo(coin, 359);
-      c.lineTo(coin, 342);
-      c.moveTo(coin - 7, 349);
-      c.lineTo(coin, 342);
-      c.lineTo(coin + 7, 349);
-      c.stroke();
+      coinAmount(c, card.price, 256, 350, 50, '#ffd25e');
       this.screenTexture.needsUpdate = true;
     };
     paint();
@@ -207,12 +194,6 @@ export class Bay {
     this.shown = key;
     this.card = card;
     this.draw(card);
-  }
-
-  setDish(recipe: Recipe | null) {
-    this.dish = recipe;
-    this.counterDish.clear();
-    if (recipe) this.counterDish.add(dishModel(recipe));
   }
 
   /** Lines the ships up to match who is still to come. Called at the start and after each day. */
@@ -239,7 +220,7 @@ export class Bay {
   }
 
   /** The customer at the counter takes their parcel, or reacts to what they were given, then goes. */
-  send(mishap: Mishap | null, takesDish: boolean, queue: number[]) {
+  send(mishap: Mishap | null, parcel: Recipe | null, queue: number[]) {
     this.queue = [...queue];
     this.mishap = mishap;
     if (!this.customer.visible) {
@@ -247,10 +228,10 @@ export class Bay {
       this.customer.position.copy(SPOT);
     }
     this.takeaway.clear();
-    if (takesDish && this.dish) {
-      const bowl = dishModel(this.dish);
-      bowl.scale.setScalar(0.7);
-      this.takeaway.add(bowl);
+    if (parcel) {
+      const box = parcelModel(parcel);
+      box.scale.setScalar(0.8);
+      this.takeaway.add(box);
     }
     if (mishap === 'purple') this.skin.color.setHex(0x9b5fd0);
     if (mishap === 'shrink') this.customer.scale.multiplyScalar(0.5);

@@ -1,7 +1,7 @@
 // Short synthesized tones, so the game needs no sound files.
 import { settings } from './settings.ts';
 
-export type Sound = 'pickup' | 'hurt' | 'coin' | 'ui' | 'warn' | 'good' | 'pulse';
+export type Sound = 'pickup' | 'hurt' | 'coin' | 'ui' | 'warn' | 'good' | 'pulse' | 'belt' | 'box' | 'stamp';
 
 const NOTES: Record<Sound, { wave: OscillatorType; steps: number[]; length: number }> = {
   pickup: { wave: 'sine', steps: [660, 880], length: 0.07 },
@@ -11,6 +11,9 @@ const NOTES: Record<Sound, { wave: OscillatorType; steps: number[]; length: numb
   warn: { wave: 'triangle', steps: [300, 300], length: 0.1 },
   good: { wave: 'triangle', steps: [523, 659, 784], length: 0.12 },
   pulse: { wave: 'sine', steps: [240, 420, 700], length: 0.06 },
+  belt: { wave: 'square', steps: [110, 98, 110, 98, 110, 98], length: 0.09 },
+  box: { wave: 'triangle', steps: [220, 150], length: 0.06 },
+  stamp: { wave: 'square', steps: [140, 520], length: 0.07 },
 };
 
 let context: AudioContext | undefined;

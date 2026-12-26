@@ -57,6 +57,25 @@ export function customerModel(species: number, skin: THREE.MeshLambertMaterial):
     part(g, new THREE.ConeGeometry(0.38, 0.55, 16), 0x3d356b, 0, 2.38, 0);
     for (const x of [-0.13, 0.13]) part(g, new THREE.TorusGeometry(0.1, 0.015, 8, 20), 0xdfe6ee, x, 1.98, -0.32);
     eyes(g, 0.13, 1.98, -0.3, 0.045);
+  } else if (species === 5) {
+    // Retired robot: drum body, screen face, one bent antenna.
+    part(g, new THREE.CylinderGeometry(0.4, 0.46, 0.9, 16), skin, 0, 1.1, 0);
+    part(g, new THREE.BoxGeometry(0.7, 0.55, 0.5), skin, 0, 1.9, 0);
+    part(g, new THREE.BoxGeometry(0.52, 0.32, 0.02), new THREE.MeshBasicMaterial({ color: 0x0d2a22 }), 0, 1.9, -0.26);
+    for (const x of [-0.12, 0.12]) part(g, new THREE.BoxGeometry(0.09, 0.09, 0.02), new THREE.MeshBasicMaterial({ color: 0x8ee6a8 }), x, 1.92, -0.28);
+    part(g, new THREE.CylinderGeometry(0.02, 0.02, 0.4, 6), 0x5a6470, 0.12, 2.35, 0).rotation.z = -0.5;
+    part(g, sphere(0.07), new THREE.MeshBasicMaterial({ color: 0xf07a6a }), 0.22, 2.52, 0);
+    for (const x of [-0.56, 0.56]) part(g, capsule(0.09, 0.5), 0x6b7785, x, 1.15, 0);
+  } else if (species === 6) {
+    // Drifting jelly: a dome with trailing tentacles.
+    part(g, new THREE.SphereGeometry(0.52, 20, 14, 0, Math.PI * 2, 0, Math.PI / 2), skin, 0, 1.65, 0);
+    part(g, new THREE.CylinderGeometry(0.52, 0.44, 0.16, 20), skin, 0, 1.58, 0);
+    for (let i = 0; i < 7; i++) {
+      const angle = (i / 7) * Math.PI * 2;
+      const arm = part(g, capsule(0.045, 0.8), skin, Math.cos(angle) * 0.28, 1.05, Math.sin(angle) * 0.28);
+      arm.rotation.set(Math.sin(angle) * 0.2, 0, -Math.cos(angle) * 0.2);
+    }
+    eyes(g, 0.16, 1.85, -0.45, 0.07);
   } else {
     // Ember merchant: broad, horned, with a tail of scales.
     part(g, capsule(0.45, 0.5), skin, 0, 1.15, 0);
@@ -88,6 +107,16 @@ export function dishModel({ needs, vessel }: Recipe): THREE.Group {
   if (vessel === 'bun') part(g, new THREE.SphereGeometry(0.2, 16, 12), 0xf1dcae, 0, 0.16, 0).scale.y = 0.7;
   return g;
 }
+/** A takeaway box, lid closed, with a band in the colours of the dish. */
+export function parcelModel({ needs }: Recipe): THREE.Group {
+  const g = new THREE.Group();
+  part(g, new THREE.BoxGeometry(0.56, 0.3, 0.46), 0xd2a679, 0, 0.15, 0);
+  part(g, new THREE.BoxGeometry(0.6, 0.07, 0.5), 0xbd8f61, 0, 0.33, 0);
+  part(g, new THREE.BoxGeometry(0.14, 0.012, 0.51), INGREDIENTS[needs[0]].color, 0, 0.372, 0);
+  part(g, new THREE.CylinderGeometry(0.09, 0.09, 0.012, 20), 0xf07a6a, 0.16, 0.375, 0.08);
+  return g;
+}
+
 export function decorModel(id: string): THREE.Group {
   const g = new THREE.Group();
   const glow = (color: number) => new THREE.MeshBasicMaterial({ color });

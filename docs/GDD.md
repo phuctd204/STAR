@@ -48,12 +48,16 @@ Sinh vật trên các hành tinh đang biến đổi bất thường. Thực kh�
 - Đồ họa low-poly và tài nguyên giấy phép CC0 trong giai đoạn đầu.
 - Lưu game trên trình duyệt, chơi đơn.
 
-## Hiện trạng (v0.5)
+## Hiện trạng (v0.6)
 Khung tính năng đã chơi được từ đầu đến đoạn kết.
 
 | Phần | Đã có |
 |---|---|
-| Trạm 3D | Cửa khoang, bàn phân tích, bếp, máy phát, giường, bảng tin. Tên vật dụng là chữ viền, không có nền |
+| Trạm 3D | Cửa khoang, bàn phân tích (vòm mẫu vật, hai bàn máy, ba màn hình), bếp (chảo, nồi, chụp hút, kệ gia vị), máy phát, giường, bảng tin khung gỗ, vườn thủy canh. Tên vật dụng là chữ viền, không có nền |
+| Dây chuyền món | Bếp nằm cạnh cửa khoang phục vụ. Món nấu xong chạy băng chuyền xuyên tường sang bàn đóng gói: đặt vào hộp, đậy nắp, dán tem. Người chơi cầm hộp đưa cho khách |
+| Uy tín | 1 đến 5 sao theo số món giao đúng. Sao và chuỗi đúng món cộng thêm tiền boa. Mỗi ngày một món được trả gấp rưỡi. Trước khi ngủ có bảng tổng kết ngày |
+| Vườn | 2 đến 4 chậu (mở thêm: 50, 90 xu). Trồng 1 mẫu thường, qua đêm hái 3, không bị hỏng |
+| Bản đồ | Trong sổ trạm: vị trí hành tinh, vùng chắn, nguyên liệu đã gặp |
 | Khoang phục vụ | Phòng riêng, quầy quay ra vũ trụ. Khách lái tàu đến, đỗ xếp hàng cạnh cửa khoang, bước vào gọi món, nhận món rồi trả tiền và rời đi. Màn hình ở quầy hiện tên món, nguyên liệu và giá. Đồ trang trí đặt ở khoang này |
 | Món ăn | 18 món có tên và công thức cố định, mỗi món 2 đến 4 nguyên liệu. Biết sẵn 3 món, các món khác mở trong sách công thức khi đã phân tích đủ nguyên liệu. Chỉ món đúng phiếu mới được trả tiền |
 | Giao diện | Bảng kiểu thiết bị của trạm, sách công thức và phiếu gọi món trên giấy. Xu, điện, ngày, khách và kho hiển thị bằng ký hiệu |
@@ -62,9 +66,9 @@ Khung tính năng đã chơi được từ đầu đến đoạn kết.
 | Vũ trụ | Lái tàu, nhiên liệu, thiên thạch, xác tàu, ba vùng nguy hiểm che ba hành tinh xa |
 | Nâng cấp tàu | Khiên thiên thạch (60 xu) để tới Phong Nguyên, Ra-đa tinh vân (160) để tới Dạ Vọng, Vỏ chịu nhiệt (320) để tới Hỏa Diệm. Lắp theo thứ tự |
 | Hành tinh | Thủy Lam (bơi), Phong Nguyên (nhảy, gió, vực), Dạ Vọng (đèn, pin), Hỏa Diệm (dung nham, mạch lửa, nhiệt) |
-| Kinh tế | 14 nguyên liệu thường và 4 nguyên liệu hiếm, 6 tính chất, 5 giống khách, 3 khách mỗi ngày, 5 loại nâng cấp, đơn giao hằng ngày |
+| Kinh tế | 14 nguyên liệu thường và 4 nguyên liệu hiếm, 6 tính chất, 7 giống khách, 3 khách mỗi ngày, 6 loại nâng cấp (thêm bếp từ để vạch canh lửa chạy chậm), đơn giao hằng ngày |
 | Nấu ăn | Canh lửa để món cháy, vừa chín hoặc hoàn hảo |
-| Gắn bó | Tim và chuyện riêng của từng giống khách, 11 thành tựu |
+| Gắn bó | Tim và chuyện riêng của từng giống khách, 13 thành tựu |
 | Công cụ | Xung đuổi thú |
 | Trùm | Mỗi hành tinh một con: báo đỏ, lao tới, đuối sức. Chỉ lúc đuối sức xung mới có tác dụng, trúng 3 lần thì ngủ và để lại nguyên liệu hiếm. Sang ngày mới lại thức |
 | Hình ảnh | Nhân vật, sinh vật và trùm có hoạt ảnh, vẽ bằng mã |

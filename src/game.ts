@@ -135,6 +135,26 @@ export const SPECIES: Species[] = [
     mishapText: 'phồng to gấp rưỡi',
     tier: 3,
   },
+  {
+    name: 'Bác Máy Hưu Trí',
+    color: 0x9aa9b8,
+    loves: ['glow', 'corrosive'],
+    hates: 'calm',
+    greetings: ['Bộ nhớ đầy, chỉ còn chỗ cho một bữa ngon.', 'Pin yếu. Cho món gì lấp lánh một chút.'],
+    mishap: 'spin',
+    mishapText: 'xoay tít đến khi nhả khói',
+    tier: 0,
+  },
+  {
+    name: 'Sứa Du Mục',
+    color: 0xe79ad0,
+    loves: ['float', 'calm'],
+    hates: 'sour',
+    greetings: ['Tôi trôi theo gió sao, ghé ăn rồi trôi tiếp.', 'Cho món nhẹ thôi, kẻo tôi chìm.'],
+    mishap: 'float',
+    mishapText: 'nổi phồng lên như bóng bay',
+    tier: 1,
+  },
 ];
 
 /** Pieces of the previous keeper's story, told by happy customers. */
@@ -158,12 +178,36 @@ export const FUEL_AMOUNT = 30;
 export const MAX_LEVEL = 3;
 export const POINTS_PER_HEART = 3;
 
-export type Gear = 'bagLevel' | 'tankLevel' | 'engineLevel' | 'suitLevel' | 'pulseLevel';
+export type Gear = 'bagLevel' | 'tankLevel' | 'engineLevel' | 'suitLevel' | 'pulseLevel' | 'stoveLevel';
 /** 0 burnt, 1 done, 2 perfect. */
 export type Quality = 0 | 1 | 2;
 
 export const QUALITY_NAMES = ['cháy cạnh', 'vừa chín', 'hoàn hảo'];
 const QUALITY_PAY = [0.5, 1, 1.25];
+
+export const MAX_POTS = 4;
+/** Price of the third and fourth grow pot. */
+export const POT_COSTS = [50, 90];
+export const HARVEST = 3;
+/** Reputation needed for two, three, four and five stars. */
+export const STAR_STEPS = [6, 16, 30, 50];
+
+export interface Pot {
+  kind: number;
+  /** Day it was planted; ready from the next one. */
+  day: number;
+}
+
+export interface Today {
+  served: number;
+  perfect: number;
+  /** Wrong dishes and customers turned away. */
+  failed: number;
+  earned: number;
+  tips: number;
+}
+
+const newToday = (): Today => ({ served: 0, perfect: 0, failed: 0, earned: 0, tips: 0 });
 
 export interface State {
   storage: number[];
@@ -171,6 +215,18 @@ export interface State {
   /** Id of the cooked dish waiting to be served. */
   dish: string | null;
   quality: Quality;
+  /** The waiting dish has been boxed and is in the player's hands. */
+  packed: boolean;
+  reputation: number;
+  /** Right dishes in a row. */
+  streak: number;
+  /** Id of the dish that pays half again today. */
+  special: string;
+  pots: (Pot | null)[];
+  /** Grow pots unlocked. */
+  potCount: number;
+  harvests: number;
+  today: Today;
   /** Recipes cooked at least once. */
   cooked: string[];
   /** Id of the dish the customer at the counter asked for. */
@@ -206,6 +262,7 @@ export interface State {
   engineLevel: number;
   suitLevel: number;
   pulseLevel: number;
+  stoveLevel: number;
 }
 
 export const GEAR: Record<Gear, { label: string; value: (state: State) => number; unit: string }> = {
@@ -214,6 +271,7 @@ export const GEAR: Record<Gear, { label: string; value: (state: State) => number
   engineLevel: { label: 'Bình nhiên liệu', value: (s) => 100 + s.engineLevel * 40, unit: '' },
   suitLevel: { label: 'Bộ đồ', value: (s) => 100 + s.suitLevel * 25, unit: 'máu' },
   pulseLevel: { label: 'Máy phát xung', value: (s) => 9 - s.pulseLevel * 2, unit: 'giây' },
+  stoveLevel: { label: 'Bếp từ', value: (s) => s.stoveLevel * 15, unit: '% canh lửa chậm hơn' },
 };
 
 export const capacity = (s: State) => GEAR.bagLevel.value(s);
@@ -277,7 +335,9 @@ export function currentOrder(state: State): Recipe {
   const kept = recipeById(state.order);
   if (kept) return kept;
   const menu = menuFor(state, customerIndex(state));
-  const pick = menu[(state.visits * 5 + state.day * 3) % menu.length];
+  // Every third guest has heard about the special, if it suits them.
+  const special = state.visits % 3 === 1 ? menu.find((r) => r.id === state.special) : undefined;
+  const pick = special ?? menu[(state.visits * 5 + state.day * 3) % menu.length];
   state.order = pick.id;
   return pick;
 }
@@ -287,6 +347,14 @@ export const newState = (): State => ({
   analyzed: INGREDIENTS.map(() => false),
   dish: null,
   quality: 1,
+  packed: false,
+  reputation: 0,
+  streak: 0,
+  special: 'com-chay',
+  pots: Array.from({ length: MAX_POTS }, () => null),
+  potCount: 2,
+  harvests: 0,
+  today: newToday(),
   cooked: [],
   order: null,
   visits: 0,
@@ -313,6 +381,7 @@ export const newState = (): State => ({
   engineLevel: 0,
   suitLevel: 0,
   pulseLevel: 0,
+  stoveLevel: 0,
 });
 
 /** Uses up one sample and some station energy to reveal an ingredient's properties. */
@@ -331,6 +400,7 @@ export function cook(state: State, id: string, quality: Quality = 1): boolean {
   if (!recipe || !canCook(state, recipe)) return false;
   for (const kind of recipe.needs) state.storage[kind]--;
   state.dish = id;
+  state.packed = false;
   state.quality = quality;
   if (quality === 2) state.perfects++;
   if (!state.cooked.includes(id)) state.cooked.push(id);
@@ -339,6 +409,8 @@ export function cook(state: State, id: string, quality: Quality = 1): boolean {
 
 export interface Served {
   species: number;
+  /** Id of the dish that was handed over. */
+  dish: string;
   /** Whether the dish was the one asked for. */
   correct: boolean;
   /** Whether something strange happens to the customer. */
@@ -356,18 +428,42 @@ function leave(state: State) {
   state.order = null;
 }
 
-/** Hands the waiting dish to the customer. Only the dish they asked for is paid for. */
+/** Boxes the dish on the packing table so it can be carried to the counter. */
+export function packDish(state: State): boolean {
+  if (!state.dish || state.packed) return false;
+  state.packed = true;
+  return true;
+}
+
+export const stars = (s: State) => 1 + STAR_STEPS.filter((step) => s.reputation >= step).length;
+
+/** Extra tip for right dishes in a row. */
+export const streakBonus = (streak: number) => Math.min(Math.max(streak - 1, 0), 5) * 2;
+
+export const priceToday = (s: State, recipe: Recipe) => Math.round(price(recipe) * (recipe.id === s.special ? 1.5 : 1));
+
+/** Hands the boxed dish to the customer. Only the dish they asked for is paid for. */
 export function serve(state: State): Served | null {
-  if (!state.dish || state.servedToday >= CUSTOMERS_PER_DAY) return null;
+  if (!state.dish || !state.packed || state.servedToday >= CUSTOMERS_PER_DAY) return null;
   const species = customerIndex(state);
   const order = currentOrder(state);
   const correct = state.dish === order.id;
   const before = hearts(state, species);
-  const pay = correct ? Math.round(price(order) * QUALITY_PAY[state.quality]) : 0;
-  const tip = pay ? before * 3 + state.decor.length : 0;
+  const handed = state.dish;
+  const good = correct && state.quality > 0;
+  state.streak = good ? state.streak + 1 : 0;
+  const pay = correct ? Math.round(priceToday(state, order) * QUALITY_PAY[state.quality]) : 0;
+  const tip = pay ? before * 3 + state.decor.length + (stars(state) - 1) * 2 + streakBonus(state.streak) : 0;
   state.money += pay + tip;
+  state.reputation = Math.max(0, state.reputation + (!correct ? -1 : state.quality));
+  state.today.served++;
+  state.today.earned += pay + tip;
+  state.today.tips += tip;
+  if (!correct) state.today.failed++;
+  else if (state.quality === 2) state.today.perfect++;
   state.served++;
   state.dish = null;
+  state.packed = false;
   leave(state);
 
   let clue: string | null = null;
@@ -383,13 +479,42 @@ export function serve(state: State): Served | null {
     // A happy customer shares one clue; each ship module allows two more.
     if (state.clues < Math.min(CLUES.length, (state.ship + 1) * 2)) clue = CLUES[state.clues++];
   }
-  return { species, correct, mishap: !correct || state.quality === 0, pay, tip, clue, story };
+  return { species, dish: handed, correct, mishap: !correct || state.quality === 0, pay, tip, clue, story };
 }
 
 /** Sends the customer away unfed, for when the dish cannot be made. */
 export function refuse(state: State): boolean {
   if (state.servedToday >= CUSTOMERS_PER_DAY) return false;
+  state.streak = 0;
+  state.reputation = Math.max(0, state.reputation - 1);
+  state.today.failed++;
   leave(state);
+  return true;
+}
+
+export const isGrown = (s: State, pot: Pot | null) => pot !== null && s.day > pot.day;
+
+export function plant(state: State, slot: number, kind: number): boolean {
+  if (slot >= state.potCount || state.pots[slot] || state.storage[kind] < 1 || INGREDIENTS[kind].rare) return false;
+  state.storage[kind]--;
+  state.pots[slot] = { kind, day: state.day };
+  return true;
+}
+
+export function harvest(state: State, slot: number): boolean {
+  const pot = state.pots[slot];
+  if (!pot || !isGrown(state, pot)) return false;
+  state.storage[pot.kind] += HARVEST;
+  state.pots[slot] = null;
+  state.harvests++;
+  return true;
+}
+
+export function buyPot(state: State): boolean {
+  const cost = POT_COSTS[state.potCount - 2];
+  if (cost === undefined || state.money < cost) return false;
+  state.money -= cost;
+  state.potCount++;
   return true;
 }
 
@@ -437,6 +562,8 @@ export const ACHIEVEMENTS: Achievement[] = [
   { id: 'home', name: 'Ấm cúng', goal: 'Mua đủ đồ trang trí', reward: 80, done: (s) => s.decor.length === DECOR.length },
   { id: 'giants', name: 'Người ru khổng lồ', goal: 'Ru ngủ trùm 4 lần', reward: 120, done: (s) => s.giants >= 4 },
   { id: 'quiet', name: 'Đêm yên tĩnh', goal: 'Xoa dịu lõi trạm', reward: 200, done: (s) => s.ended },
+  { id: 'garden', name: 'Mát tay', goal: 'Thu hoạch 10 chậu', reward: 60, done: (s) => s.harvests >= 10 },
+  { id: 'stars', name: 'Năm sao', goal: 'Đưa quán lên 5 sao', reward: 150, done: (s) => stars(s) === 5 },
 ];
 
 /** Rewards every achievement that has just been reached and returns them. */
@@ -457,7 +584,7 @@ export function buyDecor(state: State, id: string): boolean {
   return true;
 }
 
-export type Stop = 'airlock' | 'lab' | 'kitchen' | 'counter' | 'generator' | 'bunk';
+export type Stop = 'airlock' | 'lab' | 'kitchen' | 'packing' | 'counter' | 'generator' | 'bunk' | 'garden';
 
 export interface Task {
   stop: Stop;
@@ -466,7 +593,7 @@ export interface Task {
 
 /** What to do next and where. */
 export function task(state: State): Task {
-  if (state.dish) return { stop: 'counter', text: 'Đem món ra khoang phục vụ' };
+  if (state.dish) return state.packed ? { stop: 'counter', text: 'Đưa hộp món cho khách' } : { stop: 'packing', text: 'Đóng gói món ở khoang phục vụ' };
   if (canFinish(state)) return { stop: 'lab', text: 'Phát cho lõi trạm nghe' };
   if (state.servedToday >= CUSTOMERS_PER_DAY) return { stop: 'bunk', text: 'Hết khách, đi ngủ' };
   if (state.clues >= CLUES.length && !state.ended) {
@@ -478,6 +605,7 @@ export function task(state: State): Task {
   if (module && state.money >= module.cost) return { stop: 'lab', text: `Lắp ${module.name} cho tàu` };
   const order = currentOrder(state);
   if (canCook(state, order)) return { stop: 'kitchen', text: `Nấu ${order.name}` };
+  if (state.pots.some((pot) => isGrown(state, pot))) return { stop: 'garden', text: 'Thu hoạch vườn thủy canh' };
   // Studying a sample is worth it while there are recipes left to learn.
   if (state.energy >= ANALYSIS_ENERGY && state.storage.some((n, kind) => n > 1 && !state.analyzed[kind])) {
     return { stop: 'lab', text: 'Phân tích mẫu để mở công thức mới' };
@@ -496,6 +624,10 @@ export function endDay(state: State): number {
   });
   state.day++;
   state.servedToday = 0;
+  state.today = newToday();
+  // Picked in the morning so it cannot change while the shop is open.
+  const offered = RECIPES.filter((r) => isKnown(state, r) && r.needs.every((k) => !INGREDIENTS[k].rare && canReach(state, INGREDIENTS[k].planet)));
+  state.special = offered[(state.day * 5) % offered.length].id;
   state.order = null;
   state.orderDone = false;
   state.orderTier = state.ship;
@@ -571,6 +703,19 @@ export function parseSave(text: string | null): State {
   state.order = recipeId(data.order);
   state.cooked = ids(data.cooked, RECIPES);
   state.quality = count(data.quality, 1, 2) as Quality;
+  state.packed = state.dish !== null && data.packed === true;
+  state.reputation = count(data.reputation);
+  state.streak = count(data.streak);
+  state.special = recipeId(data.special) ?? state.special;
+  state.potCount = Math.max(2, count(data.potCount, 2, MAX_POTS));
+  state.pots = state.pots.map((_, i) => {
+    const pot = list(data.pots)[i] as Partial<Pot> | null | undefined;
+    const kind = count(pot?.kind, -1);
+    return INGREDIENTS[kind] && !INGREDIENTS[kind].rare ? { kind, day: count(pot?.day, 1) } : null;
+  });
+  state.harvests = count(data.harvests);
+  const today = (data.today ?? {}) as Partial<Today>;
+  for (const key of Object.keys(state.today) as (keyof Today)[]) state.today[key] = count(today[key]);
   state.money = count(data.money);
   state.served = count(data.served);
   state.visits = count(data.visits, state.served);

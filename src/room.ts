@@ -130,7 +130,7 @@ export function dressRoom(scene: THREE.Scene): (time: number) => void {
   const glow = (color: number) => new THREE.MeshBasicMaterial({ color });
 
   const shadow = shadowMaterial();
-  const shadows = [[-6.8, -2, 2.4, 4], [6.8, -2, 2.4, 4], [-6.6, 4, 2.6, 2.6], [6.8, 4, 2.6, 3.8], [0, 12.5, 8, 2.2]];
+  const shadows = [[-6.8, -2, 2.4, 4], [6.8, -2, 2.6, 3.8], [-6.6, 4, 2.6, 2.6], [7.4, 3.6, 1.6, 3], [4.1, 7.4, 4, 2], [0, 12.5, 8, 2.2]];
   for (const [x, z, w, d] of shadows) add(new THREE.PlaneGeometry(w, d), shadow, x, 0.012, z).rotation.x = -Math.PI / 2;
 
   // Windows onto space.
@@ -159,22 +159,6 @@ export function dressRoom(scene: THREE.Scene): (time: number) => void {
     for (const y of [0.2, 0.76]) cylinder(0.34, 0.06, 0x2f3b48, x, y, z);
   }
 
-  // Screen above the analysis table.
-  box(0.08, 1.1, 2, 0x2f3b48, -7.84, 2.1, -2);
-  const bars = Array.from({ length: 9 }, (_, i) => add(new THREE.BoxGeometry(0.02, 1, 0.12), glow(0x8ee6a8), -7.78, 2.1, -2.8 + i * 0.2));
-
-  // Extractor hood and hanging pans over the stove.
-  add(new THREE.CylinderGeometry(0.25, 0.75, 0.5, 4), 0x8d99a6, 6.8, 2.85, -2.5).rotation.y = Math.PI / 4;
-  box(0.3, 1, 0.3, 0x8d99a6, 6.8, 3.55, -2.5);
-  box(0.05, 0.05, 1.2, 0x2f3b48, 6.3, 2.4, -0.9);
-  for (const z of [-1.3, -0.9, -0.5]) {
-    box(0.02, 0.3, 0.02, 0x2f3b48, 6.3, 2.22, z);
-    cylinder(0.14, 0.05, 0x55606c, 6.3, 1.96, z).rotation.z = Math.PI / 2;
-  }
-  const flames = [0, 1, 2, 3, 4, 5].map((i) =>
-    add(new THREE.ConeGeometry(0.05, 0.14, 6), glow(0x6fc7ff), 6.8 + Math.cos(i) * 0.3, 1.13, -2.5 + Math.sin(i) * 0.3),
-  );
-
   // Rings turning around the generator core.
   const rings = [0.8, 1.35, 1.9].map((y) => {
     const ring = add(new THREE.TorusGeometry(0.58, 0.035, 8, 32), 0x8d99a6, -6.6, y, 4);
@@ -184,14 +168,12 @@ export function dressRoom(scene: THREE.Scene): (time: number) => void {
   for (const dx of [-0.6, 0.6]) box(0.08, 2.2, 0.08, 0x56616e, -6.6 + dx, 1.25, 4);
 
   // Bunk headboard, blanket and reading lamp.
-  box(1.55, 1, 0.12, 0x5a4630, 6.8, 0.6, 5.35);
-  box(1.46, 0.06, 1.5, 0x8a3f4f, 6.8, 0.7, 3.5);
-  box(0.4, 0.05, 1, 0x6b5a48, 7.75, 1.7, 4.4);
-  add(new THREE.SphereGeometry(0.13, 12, 8), glow(0xffd08a), 7.7, 1.86, 4.7);
+  box(1.55, 1, 0.12, 0x5a4630, 6.8, 0.6, -0.65);
+  box(1.46, 0.06, 1.5, 0x8a3f4f, 6.8, 0.7, -2.5);
+  box(0.4, 0.05, 1, 0x6b5a48, 7.75, 1.7, -1.6);
+  add(new THREE.SphereGeometry(0.13, 12, 8), glow(0xffd08a), 7.7, 1.86, -1.3);
 
   return (time) => {
-    bars.forEach((bar, i) => (bar.scale.y = 0.15 + Math.abs(Math.sin(time * 1.7 + i * 0.8)) * 0.7));
-    flames.forEach((flame, i) => (flame.scale.y = 0.8 + Math.sin(time * 18 + i * 2) * 0.3));
     rings.forEach((ring, i) => (ring.rotation.y = Math.sin(time * 1.2 + i) * 0.25));
   };
 }
