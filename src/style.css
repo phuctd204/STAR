@@ -1188,3 +1188,123 @@ button.seed {
     background: var(--surface);
   }
 }
+
+/* Drink machine */
+.swatch {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  border: 3px solid var(--ink);
+}
+
+.glass {
+  position: relative;
+  align-self: center;
+  width: 92px;
+  height: 160px;
+  border: 4px solid #cfe6ff;
+  border-top: 0;
+  border-radius: 0 0 22px 22px;
+  overflow: hidden;
+  background: #0b1220;
+}
+
+.glass i {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 0;
+}
+
+.glass b {
+  position: absolute;
+  left: 0;
+  right: 0;
+  border-top: 3px dashed #fff;
+}
+
+/* First-day checklist */
+.guide {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  text-shadow: 0 1px 3px #000, 0 0 6px #000;
+}
+
+.guide li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.guide li em {
+  width: 16px;
+  height: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.guide li em::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border: 2px solid currentColor;
+  border-radius: 50%;
+}
+
+.guide li .icon {
+  width: 16px;
+  height: 16px;
+}
+
+.guide li.done {
+  opacity: 0.55;
+  text-decoration: line-through;
+}
+
+@media (max-width: 640px), (max-height: 500px) {
+  /* Only the next step fits on a phone. */
+  .guide li {
+    display: none;
+  }
+
+  .guide li:not(.done) {
+    display: flex;
+  }
+
+  .guide li:not(.done) ~ li:not(.done) {
+    display: none;
+  }
+
+  .glass {
+    height: 110px;
+  }
+
+  .swatch {
+    width: 28px;
+    height: 28px;
+  }
+}
+
+@media (orientation: portrait) {
+  body.touch::after {
+    content: 'Xoay ngang máy để chơi thoải mái hơn';
+    position: fixed;
+    left: 50%;
+    top: 42%;
+    z-index: 30;
+    transform: translateX(-50%);
+    width: max-content;
+    max-width: 86vw;
+    text-align: center;
+    color: #fff6e0;
+    text-shadow: 0 1px 4px #000, 0 0 8px #000;
+    pointer-events: none;
+  }
+
+  body.touch.panel-open::after {
+    display: none;
+  }
+}

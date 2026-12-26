@@ -20,6 +20,8 @@ export interface Hud {
   /** Direction and distance to places in space. */
   bearings?: { name: string; color: number; angle: number; distance: number; blocked: boolean }[];
   task?: string;
+  /** First-day checklist. */
+  guide?: { text: string; done: boolean }[];
   boss?: { health: number; max: number };
 }
 
@@ -51,6 +53,7 @@ export function drawHud(root: HTMLElement, hud: Hud) {
           .join('')}</div>`
       : '',
     hud.task ? `<p class="task">${icon('star')}<span>${hud.task}</span></p>` : '',
+    hud.guide?.length ? `<ul class="guide" aria-label="Ca đầu tiên">${hud.guide.map((step) => `<li class="${step.done ? 'done' : ''}">${step.done ? icon('check') : '<em></em>'}${step.text}</li>`).join('')}</ul>` : '',
   ].join('');
   // Rebuilding only on change keeps the browser from repainting every frame.
   if (html === drawn) return;

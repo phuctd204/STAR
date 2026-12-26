@@ -55,6 +55,7 @@ const queue = () =>
 function syncStation() {
   station.setEnergy(state.energy);
   station.setDish(recipeById(state.dish) ?? null, state.packed);
+  station.setDrink(state.drink === null ? null : G.DRINKS[state.drink].color);
   station.setGarden(state.pots, state.potCount, state.day);
   const delivery = G.dailyOrder(state);
   station.setNotice({
@@ -77,6 +78,8 @@ function syncStation() {
       special: recipe.id === state.special,
       customer: G.SPECIES[G.customerIndex(state)].name,
       ingredients: recipe.needs.map((kind) => G.INGREDIENTS[kind].name),
+      drink: G.wantedDrink(state) === null ? null : G.DRINKS[G.wantedDrink(state)!].name,
+      critic: G.isCritic(state),
     });
   }
 }
@@ -290,6 +293,7 @@ function frame(now: number) {
       ],
       items: state.storage.map((n, kind): [number, number] => [kind, n]).filter(([, n]) => n > 0),
       task: G.task(state).text,
+      guide: G.firstShift(state),
     });
     text = stationHint();
   } else {

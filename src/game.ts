@@ -209,6 +209,17 @@ export interface Today {
 
 const newToday = (): Today => ({ served: 0, perfect: 0, failed: 0, earned: 0, tips: 0 });
 
+/** Served at the machine in the bay; some guests want one with their meal. */
+export const DRINKS = [
+  { name: 'Nước Sao Băng', color: 0x6fc7ff },
+  { name: 'Sương Lục', color: 0x8ee6a8 },
+  { name: 'Mật Hoàng Hôn', color: 0xffa24a },
+];
+/** How full a cup should be. */
+export const POUR_LINE = 0.8;
+export const DRINK_TIP = 6;
+export const DRINK_PERFECT = 4;
+
 export interface State {
   storage: number[];
   analyzed: boolean[];
@@ -218,6 +229,9 @@ export interface State {
   /** The waiting dish has been boxed and is in the player's hands. */
   packed: boolean;
   reputation: number;
+  /** The drink waiting in the player's cup, and whether it was poured exactly. */
+  drink: number | null;
+  drinkPerfect: boolean;
   /** Right dishes in a row. */
   streak: number;
   /** Id of the dish that pays half again today. */
@@ -348,6 +362,8 @@ export const newState = (): State => ({
   dish: null,
   quality: 1,
   packed: false,
+  drink: null,
+  drinkPerfect: false,
   reputation: 0,
   streak: 0,
   special: 'com-chay',
@@ -417,6 +433,9 @@ export interface Served {
   mishap: boolean;
   pay: number;
   tip: number;
+  /** Part of the tip that was for the drink. */
+  drinkTip: number;
+  critic: boolean;
   clue: string | null;
   /** The story line unlocked by a new heart. */
   story: string | null;
@@ -442,6 +461,30 @@ export const streakBonus = (streak: number) => Math.min(Math.max(streak - 1, 0),
 
 export const priceToday = (s: State, recipe: Recipe) => Math.round(price(recipe) * (recipe.id === s.special ? 1.5 : 1));
 
+/** Every fifth day the first guest writes for a food guide. */
+export const isCritic = (s: State) => s.day % 5 === 0 && s.servedToday === 0;
+
+/** The drink this guest wants with the meal, if any. Every other guest is thirsty. */
+export const wantedDrink = (s: State): number | null => (s.visits % 2 === 1 ? (s.visits + s.day) % DRINKS.length : null);
+
+/** Fills a cup to the given level. Too far from the line and it is poured away. */
+export function pour(state: State, drink: number, level: number): boolean {
+  const off = Math.abs(level - POUR_LINE);
+  if (!DRINKS[drink] || off > 0.12) return false;
+  state.drink = drink;
+  state.drinkPerfect = off <= 0.04;
+  return true;
+}
+
+/** Throws the waiting dish away so another can be cooked. The ingredients are lost. */
+export function discard(state: State): boolean {
+  if (!state.dish) return false;
+  state.dish = null;
+  state.packed = false;
+  state.streak = 0;
+  return true;
+}
+
 /** Hands the boxed dish to the customer. Only the dish they asked for is paid for. */
 export function serve(state: State): Served | null {
   if (!state.dish || !state.packed || state.servedToday >= CUSTOMERS_PER_DAY) return null;
@@ -453,9 +496,14 @@ export function serve(state: State): Served | null {
   const good = correct && state.quality > 0;
   state.streak = good ? state.streak + 1 : 0;
   const pay = correct ? Math.round(priceToday(state, order) * QUALITY_PAY[state.quality]) : 0;
-  const tip = pay ? before * 3 + state.decor.length + (stars(state) - 1) * 2 + streakBonus(state.streak) : 0;
+  const thirst = wantedDrink(state);
+  const drunk = pay > 0 && thirst !== null && state.drink === thirst;
+  const drinkTip = drunk ? DRINK_TIP + (state.drinkPerfect ? DRINK_PERFECT : 0) : 0;
+  const tip = pay ? before * 3 + state.decor.length + (stars(state) - 1) * 2 + streakBonus(state.streak) + drinkTip : 0;
+  const critic = isCritic(state);
+  if (drunk) state.drink = null;
   state.money += pay + tip;
-  state.reputation = Math.max(0, state.reputation + (!correct ? -1 : state.quality));
+  state.reputation = Math.max(0, state.reputation + (!correct ? -1 : state.quality) * (critic ? (correct ? 2 : 3) : 1));
   state.today.served++;
   state.today.earned += pay + tip;
   state.today.tips += tip;
@@ -479,14 +527,14 @@ export function serve(state: State): Served | null {
     // A happy customer shares one clue; each ship module allows two more.
     if (state.clues < Math.min(CLUES.length, (state.ship + 1) * 2)) clue = CLUES[state.clues++];
   }
-  return { species, dish: handed, correct, mishap: !correct || state.quality === 0, pay, tip, clue, story };
+  return { species, dish: handed, correct, mishap: !correct || state.quality === 0, pay, tip, drinkTip, critic, clue, story };
 }
 
 /** Sends the customer away unfed, for when the dish cannot be made. */
 export function refuse(state: State): boolean {
   if (state.servedToday >= CUSTOMERS_PER_DAY) return false;
   state.streak = 0;
-  state.reputation = Math.max(0, state.reputation - 1);
+  state.reputation = Math.max(0, state.reputation - (isCritic(state) ? 3 : 1));
   state.today.failed++;
   leave(state);
   return true;
@@ -584,7 +632,7 @@ export function buyDecor(state: State, id: string): boolean {
   return true;
 }
 
-export type Stop = 'airlock' | 'lab' | 'kitchen' | 'packing' | 'counter' | 'generator' | 'bunk' | 'garden';
+export type Stop = 'airlock' | 'lab' | 'kitchen' | 'packing' | 'counter' | 'generator' | 'bunk' | 'garden' | 'drinks';
 
 export interface Task {
   stop: Stop;
@@ -593,6 +641,8 @@ export interface Task {
 
 /** What to do next and where. */
 export function task(state: State): Task {
+  const thirst = state.servedToday < CUSTOMERS_PER_DAY ? wantedDrink(state) : null;
+  if (state.dish && state.packed && thirst !== null && state.drink !== thirst) return { stop: 'drinks', text: `Rót ${DRINKS[thirst].name} cho khách` };
   if (state.dish) return state.packed ? { stop: 'counter', text: 'Đưa hộp món cho khách' } : { stop: 'packing', text: 'Đóng gói món ở khoang phục vụ' };
   if (canFinish(state)) return { stop: 'lab', text: 'Phát cho lõi trạm nghe' };
   if (state.servedToday >= CUSTOMERS_PER_DAY) return { stop: 'bunk', text: 'Hết khách, đi ngủ' };
@@ -614,6 +664,19 @@ export function task(state: State): Task {
   return { stop: 'airlock', text: `${order.name}: đi tìm ${missing.join(', ')}` };
 }
 
+/** The steps of a first shift, shown until the first night. */
+export function firstShift(s: State): { text: string; done: boolean }[] {
+  if (s.day > 1) return [];
+  const cooked = s.cooked.length > 0;
+  return [
+    { text: 'Ra cửa khoang lấy nguyên liệu', done: cooked || s.storage.some((n) => n > 0) },
+    { text: 'Nấu món khách gọi', done: cooked },
+    { text: 'Đóng gói và giao tại quầy', done: s.served > 0 },
+    { text: 'Phân tích một nguyên liệu', done: s.analyzed.some(Boolean) },
+    { text: 'Đi ngủ để sang ngày mới', done: false },
+  ];
+}
+
 /** Starts the next day and returns how many samples spoiled. */
 export function endDay(state: State): number {
   let spoiled = 0;
@@ -624,6 +687,7 @@ export function endDay(state: State): number {
   });
   state.day++;
   state.servedToday = 0;
+  state.drink = null;
   state.today = newToday();
   // Picked in the morning so it cannot change while the shop is open.
   const offered = RECIPES.filter((r) => isKnown(state, r) && r.needs.every((k) => !INGREDIENTS[k].rare && canReach(state, INGREDIENTS[k].planet)));
@@ -704,6 +768,9 @@ export function parseSave(text: string | null): State {
   state.cooked = ids(data.cooked, RECIPES);
   state.quality = count(data.quality, 1, 2) as Quality;
   state.packed = state.dish !== null && data.packed === true;
+  const drink = count(data.drink, -1);
+  state.drink = DRINKS[drink] ? drink : null;
+  state.drinkPerfect = state.drink !== null && data.drinkPerfect === true;
   state.reputation = count(data.reputation);
   state.streak = count(data.streak);
   state.special = recipeId(data.special) ?? state.special;

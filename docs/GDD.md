@@ -48,7 +48,7 @@ Sinh vật trên các hành tinh đang biến đổi bất thường. Thực kh�
 - Đồ họa low-poly và tài nguyên giấy phép CC0 trong giai đoạn đầu.
 - Lưu game trên trình duyệt, chơi đơn.
 
-## Hiện trạng (v0.6)
+## Hiện trạng (v0.7)
 Khung tính năng đã chơi được từ đầu đến đoạn kết.
 
 | Phần | Đã có |
@@ -56,6 +56,10 @@ Khung tính năng đã chơi được từ đầu đến đoạn kết.
 | Trạm 3D | Cửa khoang, bàn phân tích (vòm mẫu vật, hai bàn máy, ba màn hình), bếp (chảo, nồi, chụp hút, kệ gia vị), máy phát, giường, bảng tin khung gỗ, vườn thủy canh. Tên vật dụng là chữ viền, không có nền |
 | Dây chuyền món | Bếp nằm cạnh cửa khoang phục vụ. Món nấu xong chạy băng chuyền xuyên tường sang bàn đóng gói: đặt vào hộp, đậy nắp, dán tem. Người chơi cầm hộp đưa cho khách |
 | Uy tín | 1 đến 5 sao theo số món giao đúng. Sao và chuỗi đúng món cộng thêm tiền boa. Mỗi ngày một món được trả gấp rưỡi. Trước khi ngủ có bảng tổng kết ngày |
+| Đồ uống | Cứ cách một khách lại có người gọi thêm một trong ba loại nước. Rót ở máy đồ uống, khóa vòi đúng vạch: thêm 6 xu boa, thật chuẩn thêm 4 xu nữa |
+| Nhà phê bình | Ngày chia hết cho 5, vị khách đầu tiên chấm quán: đúng món uy tín tăng gấp đôi, sai món hoặc xin khất mất 3 |
+| Bỏ món | Ở quầy hoặc ở bếp, bấm hai lần. Mất nguyên liệu và chuỗi đúng món |
+| Ca đầu tiên | Ngày 1 có danh sách việc cần làm ở góc màn hình |
 | Vườn | 2 đến 4 chậu (mở thêm: 50, 90 xu). Trồng 1 mẫu thường, qua đêm hái 3, không bị hỏng |
 | Bản đồ | Trong sổ trạm: vị trí hành tinh, vùng chắn, nguyên liệu đã gặp |
 | Khoang phục vụ | Phòng riêng, quầy quay ra vũ trụ. Khách lái tàu đến, đỗ xếp hàng cạnh cửa khoang, bước vào gọi món, nhận món rồi trả tiền và rời đi. Màn hình ở quầy hiện tên món, nguyên liệu và giá. Đồ trang trí đặt ở khoang này |

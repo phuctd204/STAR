@@ -6,7 +6,7 @@ import { dishArt, hex, icon, ingredientIcon, type IconName } from './icons.ts';
 import { RECIPES, recipeById, type Recipe } from './recipes.ts';
 import { OPTIONS, saveSettings, settings } from './settings.ts';
 
-export type PanelKind = 'title' | 'intro' | 'help' | 'journal' | 'lab' | 'kitchen' | 'counter' | 'generator' | 'bunk' | 'board' | 'garden' | 'ending' | 'settings';
+export type PanelKind = 'title' | 'intro' | 'help' | 'journal' | 'lab' | 'kitchen' | 'counter' | 'generator' | 'bunk' | 'board' | 'garden' | 'drinks' | 'ending' | 'settings';
 
 export interface PanelHooks {
   state(): G.State;
@@ -78,6 +78,7 @@ const HEADERS: Record<PanelKind, [IconName, string]> = {
   bunk: ['bed', 'Giường nghỉ'],
   board: ['board', 'Bảng tin'],
   garden: ['leaf', 'Vườn thủy canh'],
+  drinks: ['cup', 'Máy đồ uống'],
   ending: ['star', 'Đêm yên tĩnh'],
   settings: ['gear', 'Cài đặt'],
 };
@@ -91,6 +92,9 @@ const TABS: Partial<Record<PanelKind, string[]>> = {
 /** Seconds for the heat marker to cross the bar and come back. Longer recipes run hotter. */
 const cookPeriod = (recipe: Recipe, stove: number) => (2 - (recipe.needs.length - 2) * 0.25) * (1 + stove * 0.15);
 
+/** Seconds for a cup to fill to the brim. */
+const POUR_SECONDS = 2.4;
+
 export class Panel {
   kind: PanelKind | null = null;
   private tab = 0;
@@ -100,6 +104,9 @@ export class Panel {
   private selected = RECIPES[0].id;
   /** The pot on the fire: which recipe, when this stir began and the results so far. */
   private pot: { id: string; since: number; catches: G.Quality[] } | null = null;
+
+  /** The cup under the tap, and when it began filling. */
+  private cup: { drink: number; since: number } | null = null;
 
   constructor(
     private root: HTMLElement,
@@ -113,6 +120,7 @@ export class Panel {
     this.confirming = false;
     this.page = 0;
     this.pot = null;
+    this.cup = null;
     // The kitchen opens on whatever the customer is waiting for.
     if (kind === 'kitchen') this.selected = G.currentOrder(this.hooks.state()).id;
     this.root.classList.remove('hidden');
@@ -122,12 +130,14 @@ export class Panel {
   close() {
     this.kind = null;
     this.pot = null;
+    this.cup = null;
     this.root.classList.add('hidden');
   }
 
-  /** Space catches the heat while cooking. */
+  /** Space catches the heat while cooking and shuts the tap while pouring. */
   press(code: string) {
     if (code === 'Space' && this.pot) this.catchHeat();
+    else if (code === 'Space' && this.cup) this.shutTap();
   }
 
   /** Opens the counter and gives the customer the boxed dish in one move. */
@@ -309,7 +319,7 @@ export class Panel {
     if (cooking && known) {
       detail.push(
         state.dish
-          ? make('p', 'muted', `Món ${recipeById(state.dish)!.name} còn chưa giao. Giao món đó trước đã.`)
+          ? make('div', 'actions', make('p', 'muted', `Món ${recipeById(state.dish)!.name} còn chưa giao.`), this.discardButton())
           : this.button([art(icon('pot')), 'Nấu món này'], G.canCook(state, recipe), () => {
               this.pot = { id: recipe.id, since: performance.now(), catches: [] };
               this.render();
@@ -317,6 +327,91 @@ export class Panel {
       );
     }
     return make('div', 'book', list, make('div', 'page detail', ...detail));
+  }
+
+  /** Two presses, so a dish is never thrown out by accident. */
+  private discardButton() {
+    return this.button([this.confirming ? 'Bấm lần nữa để bỏ' : 'Bỏ món đang chờ'], true, () => {
+      if (!this.confirming) {
+        this.confirming = true;
+        return this.render();
+      }
+      this.confirming = false;
+      this.act(() => {
+        G.discard(this.hooks.state());
+        this.note = ['Đã bỏ món. Nguyên liệu mất và chuỗi đúng món về 0.'];
+      });
+    });
+  }
+
+  private drinks(): Node[] {
+    const state = this.hooks.state();
+    const wanted = state.servedToday < G.CUSTOMERS_PER_DAY ? G.wantedDrink(state) : null;
+    if (this.cup) return this.tap();
+    return [
+      make('p', 'muted', wanted === null ? 'Khách này không gọi đồ uống.' : `Khách gọi ${G.DRINKS[wanted].name}. Rót đúng vạch được thêm boa.`),
+      make(
+        'div',
+        'grid',
+        ...G.DRINKS.map((drink, i) => {
+          const dot = make('span', 'swatch');
+          dot.style.background = hex(drink.color);
+          return make(
+            'article',
+            `card ${state.drink === i ? 'done' : ''}`,
+            dot,
+            make('h3', '', drink.name),
+            state.drink === i ? make('p', 'muted', state.drinkPerfect ? 'Đang cầm, đúng vạch' : 'Đang cầm') : i === wanted ? make('em', 'badge-special', 'Khách gọi') : '',
+            this.button(['Rót'], true, () => {
+              this.cup = { drink: i, since: performance.now() };
+              this.note = [];
+              this.render();
+            }, i === wanted && state.drink !== i ? 'primary' : ''),
+          );
+        }),
+      ),
+    ];
+  }
+
+  private level() {
+    return Math.min(1, (performance.now() - this.cup!.since) / 1000 / POUR_SECONDS);
+  }
+
+  private tap(): Node[] {
+    const { drink, since } = this.cup!;
+    const liquid = make('i');
+    liquid.style.background = hex(G.DRINKS[drink].color);
+    const line = make('b');
+    line.style.bottom = `${G.POUR_LINE * 100}%`;
+    const follow = () => {
+      if (this.cup?.since !== since || !liquid.isConnected) return;
+      liquid.style.height = `${this.level() * 100}%`;
+      if (this.level() >= 1) return this.shutTap();
+      requestAnimationFrame(follow);
+    };
+    requestAnimationFrame(follow);
+    return [
+      make('h3', 'center', G.DRINKS[drink].name),
+      make('div', 'glass', liquid, line),
+      make('p', 'muted center', 'Khóa vòi khi nước chạm vạch.'),
+      make('div', 'actions', this.button(['Khóa vòi (Space)'], true, () => this.shutTap(), 'primary')),
+    ];
+  }
+
+  private shutTap() {
+    if (!this.cup) return;
+    const level = this.level();
+    const { drink } = this.cup;
+    this.cup = null;
+    const state = this.hooks.state();
+    if (G.pour(state, drink, level)) {
+      this.hooks.sound(state.drinkPerfect ? 'good' : 'pickup');
+      this.hooks.changed();
+      return this.close();
+    }
+    this.hooks.sound('warn');
+    this.note = [level < G.POUR_LINE ? 'Còn lưng quá, đổ đi rót lại.' : 'Tràn mất rồi, rót lại.'];
+    this.render();
   }
 
   private journal(): Node[] {
@@ -553,7 +648,16 @@ export class Panel {
         art(dishArt(order), 'hero'),
         make('h3', '', order.name),
         make('div', 'slots', ...order.needs.map((kind) => this.slot(kind, dish?.id === order.id ? undefined : 1))),
-        make('p', 'facts', coins(G.priceToday(state, order)), order.id === state.special ? make('em', 'badge-special', 'Món của ngày') : ''),
+        make(
+          'p',
+          'facts',
+          coins(G.priceToday(state, order)),
+          order.id === state.special ? make('em', 'badge-special', 'Món của ngày') : '',
+          G.isCritic(state) ? make('em', 'badge-special', 'Nhà phê bình: sao tính gấp bội') : '',
+        ),
+        ...(G.wantedDrink(state) === null
+          ? []
+          : [make('p', 'muted', `Kèm ${G.DRINKS[G.wantedDrink(state)!].name}${state.drink === G.wantedDrink(state) ? ' (đã rót)' : ' (rót ở máy đồ uống)'}`)]),
       ),
       make(
         'p',
@@ -571,6 +675,7 @@ export class Panel {
             this.hooks.refused();
           }),
         ),
+        ...(dish ? [this.discardButton()] : []),
       ),
     ];
   }
@@ -586,6 +691,8 @@ export class Panel {
           ? `Không phải món đã gọi. ${guest.name} ${guest.mishapText} rồi bỏ đi.`
           : `${guest.name} trả ${result.pay} xu${result.tip ? `, boa ${result.tip} xu` : ''}${result.mishap ? `, rồi ${guest.mishapText} vì món cháy` : ''}.`,
       ];
+      if (result.drinkTip) this.note.push(`Đồ uống đúng ý, boa thêm ${result.drinkTip} xu.`);
+      if (result.critic) this.note.push(result.correct ? 'Nhà phê bình ghi vài dòng khen.' : 'Nhà phê bình lắc đầu, uy tín tụt mạnh.');
       if (state.streak > 1) this.note.push(`Chuỗi đúng món ×${state.streak}.`);
       if (result.story) this.note.push(`Thêm một tim. “${result.story}”`);
       if (result.clue) this.note.push(result.clue);
@@ -699,6 +806,7 @@ export class Panel {
             this.note = [
               spoiled ? `Sáng ra, ${spoiled} mẫu đã hỏng.` : 'Ngủ ngon, không mẫu nào hỏng.',
               `Món của ngày: ${recipeById(state.special)!.name}, giá gấp rưỡi.`,
+              ...(G.isCritic(state) ? ['Hôm nay nhà phê bình ghé quán, là vị khách đầu tiên.'] : []),
             ];
           }),
         'primary'),

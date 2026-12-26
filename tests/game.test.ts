@@ -336,3 +336,49 @@ test('bad stored settings fall back to the defaults', () => {
   assert.deepEqual(parseSettings('{oops'), { music: 1, effects: 1, look: 1 });
   assert.deepEqual(parseSettings('{"music":0,"effects":99,"look":"fast"}'), { music: 0, effects: 1, look: 1 });
 });
+
+test('a thirsty guest tips for the right drink poured to the line', () => {
+  const state = stocked();
+  assert.equal(G.wantedDrink(state), null);
+  state.visits = 1;
+  const wanted = G.wantedDrink(state)!;
+  assert.equal(G.pour(state, wanted, 0.5), false);
+  assert.equal(G.pour(state, wanted, 1), false);
+  assert.equal(G.pour(state, wanted, G.POUR_LINE), true);
+  const result = deliver(state, G.currentOrder(state).id);
+  assert.equal(result.drinkTip, G.DRINK_TIP + G.DRINK_PERFECT);
+  assert.equal(state.drink, null);
+});
+
+test('a waiting dish can be thrown away', () => {
+  const state = stocked();
+  assert.equal(G.discard(state), false);
+  G.cook(state, 'pho-tao');
+  G.packDish(state);
+  state.streak = 3;
+  assert.equal(G.discard(state), true);
+  assert.deepEqual([state.dish, state.packed, state.streak], [null, false, 0]);
+});
+
+test('the food critic makes stars swing harder', () => {
+  const state = stocked();
+  state.day = 5;
+  assert.ok(G.isCritic(state));
+  deliver(state, G.currentOrder(state).id, 2);
+  assert.equal(state.reputation, 4);
+  assert.ok(!G.isCritic(state));
+});
+
+test('the first shift checklist ends after day one', () => {
+  const state = stocked();
+  assert.equal(G.firstShift(state).length, 5);
+  G.endDay(state);
+  assert.equal(G.firstShift(state).length, 0);
+});
+
+test('the cup survives a reload and nonsense does not', () => {
+  const state = G.newState();
+  G.pour(state, 2, G.POUR_LINE);
+  assert.equal(G.parseSave(JSON.stringify(state)).drink, 2);
+  assert.equal(G.parseSave('{"drink":9,"drinkPerfect":true}').drink, null);
+});

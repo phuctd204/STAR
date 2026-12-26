@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { PointerLockControls } from 'three/addons/controls/PointerLockControls.js';
 import { Bay, type OrderCard } from './bay.ts';
 import type { Mishap } from './game.ts';
-import { analyzer, garden, kitchen, noticeBoard, type Notice } from './furniture.ts';
+import { analyzer, cupModel, drinkMachine, garden, kitchen, noticeBoard, type Notice } from './furniture.ts';
 import type { Pot } from './game.ts';
 import { Line, type PackStep } from './line.ts';
 import { decorModel } from './models.ts';
@@ -22,6 +22,7 @@ const SOLIDS = [
   [7.4, 3.6, 0.75, 1.35], // garden
   [3.85, 7.4, 2.0, 0.75], // galley and the head of the belt
   [2.95, 8.9, 1.2, 0.85], // packing table
+  [-3.2, 8.5, 0.8, 0.45], // drink machine
 ];
 
 /** The floor the player may stand on: the main room, the doorway and the near side of the bay. */
@@ -32,7 +33,7 @@ function walkable(x: number, z: number) {
   return room || doorway || bay;
 }
 
-export type SpotId = 'airlock' | 'lab' | 'kitchen' | 'packing' | 'counter' | 'generator' | 'bunk' | 'board' | 'garden';
+export type SpotId = 'airlock' | 'lab' | 'kitchen' | 'packing' | 'counter' | 'generator' | 'bunk' | 'board' | 'garden' | 'drinks';
 
 export interface Spot {
   id: SpotId;
@@ -54,6 +55,7 @@ export class Station {
   private drawNotice!: (info: Notice) => void;
   private drawGarden!: (pots: (Pot | null)[], unlocked: number, day: number) => void;
   private held = new THREE.Group();
+  private cup = new THREE.Group();
   private core!: THREE.Mesh;
   private corePower = new THREE.PointLight(0x7fd8ff, 4, 8);
   private time = 0;
@@ -184,6 +186,10 @@ export class Station {
     this.held.rotation.set(0.25, -0.5, 0);
     this.held.scale.setScalar(0.42);
     this.camera.add(this.held);
+    this.cup.position.set(-0.4, -0.42, -0.85);
+    this.cup.scale.setScalar(0.7);
+    this.camera.add(this.cup);
+    this.animations.push(drinkMachine(this.scene, -3.2, 8.5));
     this.scene.add(this.camera);
     this.marker.renderOrder = 10;
     this.marker.visible = false;
@@ -216,6 +222,7 @@ export class Station {
 
     this.spot('board', 'Bảng tin', -7.2, 1.2, 3.2, -7.6);
     this.spot('packing', 'Bàn đóng gói', 3.0, 10.1, 2.15, 3.3, 9.15);
+    this.spot('drinks', 'Máy đồ uống', -3.2, 9.6, 2.75, -3.2, 8.5);
     this.spots.push({ id: 'counter', label: 'Quầy phục vụ', position: new THREE.Vector3(0, EYE_HEIGHT, 11) });
     this.label('Quầy phục vụ', 0, 3.05, 12.3);
     this.markerHeight.set('counter', 3.45);
@@ -237,6 +244,12 @@ export class Station {
     this.held.clear();
     const parcel = this.line.parcel();
     if (parcel) this.held.add(parcel);
+  }
+
+  /** The cup in the player's other hand. */
+  setDrink(color: number | null) {
+    this.cup.clear();
+    if (color !== null) this.cup.add(cupModel(color));
   }
 
   /** The customer leaves, with the parcel if they were handed one, and the next ship moves up. */

@@ -1,7 +1,7 @@
 // The big pieces of station furniture. Each is built facing +z and then turned to its wall.
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { INGREDIENTS, type Pot } from './game.ts';
+import { DRINKS, INGREDIENTS, type Pot } from './game.ts';
 import { hex } from './icons.ts';
 
 /** A small toolkit for placing shapes inside one group. */
@@ -430,3 +430,45 @@ export function garden(scene: THREE.Scene) {
     });
   };
 }
+
+/** A paper cup with a drink in it. */
+export function cupModel(color: number) {
+  const g = new THREE.Group();
+  const add = (geometry: THREE.BufferGeometry, material: THREE.Material, y: number) => {
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.position.y = y;
+    g.add(mesh);
+    return mesh;
+  };
+  add(new THREE.CylinderGeometry(0.11, 0.08, 0.26, 20), new THREE.MeshLambertMaterial({ color: 0xf3ead2 }), 0.13);
+  add(new THREE.CylinderGeometry(0.103, 0.103, 0.01, 20), glow(color), 0.262);
+  add(new THREE.CylinderGeometry(0.099, 0.092, 0.08, 20), new THREE.MeshLambertMaterial({ color }), 0.13);
+  add(new THREE.CylinderGeometry(0.008, 0.008, 0.24, 8), new THREE.MeshLambertMaterial({ color: 0xd0483a }), 0.34).rotation.z = 0.25;
+  return g;
+}
+
+/** The drink machine in the serving bay: three tanks over three taps. */
+export function drinkMachine(scene: THREE.Scene, x: number, z: number) {
+  const w = workshop(scene, x, z);
+  w.round(1.4, 0.9, 0.62, 0x2f6b6a, 0, 0.47, 0, 0.1);
+  w.round(1.5, 0.08, 0.72, 0x3a4452, 0, 0.96, 0, 0.03);
+  w.round(1.4, 0.62, 0.16, 0x2a313c, 0, 1.33, -0.24, 0.05);
+  w.round(1.46, 0.14, 0.52, 0xd9a441, 0, 1.68, -0.08, 0.05);
+  const glass = new THREE.MeshBasicMaterial({ color: 0xbfe4ff, transparent: true, opacity: 0.18, depthWrite: false });
+  const liquids: THREE.Mesh[] = [];
+  DRINKS.forEach((drink, i) => {
+    const px = -0.46 + i * 0.46;
+    w.tube(0.17, 0.44, glass, px, 1.97, -0.08);
+    liquids.push(w.tube(0.15, 0.34, new THREE.MeshLambertMaterial({ color: drink.color, emissive: drink.color, emissiveIntensity: 0.35 }), px, 1.93, -0.08));
+    w.tube(0.18, 0.05, 0xd9a441, px, 2.21, -0.08);
+    w.tube(0.025, 0.16, 0x8d99a6, px, 1.56, 0.06);
+    w.ball(0.045, glow(drink.color), px, 1.34, -0.14);
+  });
+  for (const px of [-0.46, 0, 0.46]) w.tube(0.13, 0.02, 0x8d99a6, px, 1.01, 0.1);
+  const spare = cupModel(0xdfe8f0);
+  spare.position.set(0.64, 1.0, 0.18);
+  spare.scale.setScalar(0.8);
+  w.group.add(spare);
+  return (time: number) => liquids.forEach((m, i) => (m.scale.y = 1 + Math.sin(time * 2 + i * 2) * 0.04));
+}
+

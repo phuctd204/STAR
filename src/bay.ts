@@ -28,6 +28,9 @@ export interface OrderCard {
   ingredients: string[];
   /** Today's special pays half again. */
   special: boolean;
+  /** Name of the drink wanted with it. */
+  drink: string | null;
+  critic: boolean;
 }
 
 export interface Waiting {
@@ -174,22 +177,24 @@ export class Bay {
     }
     const paint = (picture?: HTMLImageElement) => {
       frame();
-      write(card.special ? `★ Món của ngày · ${card.customer}` : card.customer, 44, 28, card.special ? '#ffd25e' : '#9fbfb0');
+      const badge = card.critic ? 'Nhà phê bình' : card.special ? '★ Món của ngày' : '';
+      write(badge ? `${badge} · ${card.customer}` : card.customer, 44, 28, badge ? '#ffd25e' : '#9fbfb0');
       if (picture) c.drawImage(picture, 176, 66, 160, 160);
-      write(card.recipe.name, 250, 44, '#ffffff');
-      write(card.ingredients.join(' · '), 298, 24, '#9fbfb0');
-      coinAmount(c, card.price, 256, 350, 50, '#ffd25e');
+      write(card.recipe.name, 246, 44, '#ffffff');
+      write(card.ingredients.join(' · '), 289, 22, '#9fbfb0');
+      if (card.drink) write(`+ ${card.drink}`, 320, 26, '#9fd8ff');
+      coinAmount(c, card.price, 256, 360, 44, '#ffd25e');
       this.screenTexture.needsUpdate = true;
     };
     paint();
     const picture = new Image();
     // A later order may have replaced this one while the picture loaded.
-    picture.onload = () => this.shown === card.recipe.id + card.customer && paint(picture);
+    picture.onload = () => this.card === card && paint(picture);
     picture.src = `data:image/svg+xml,${encodeURIComponent(dishArt(card.recipe))}`;
   }
 
   setOrder(card: OrderCard | null) {
-    const key = card ? card.recipe.id + card.customer : '';
+    const key = card ? card.recipe.id + card.customer + card.drink + card.critic : '';
     if (key === this.shown) return;
     this.shown = key;
     this.card = card;
