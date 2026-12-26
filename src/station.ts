@@ -40,7 +40,8 @@ export class Station {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     parent.appendChild(this.renderer.domElement);
     this.controls = new PointerLockControls(this.camera, this.renderer.domElement);
-    this.renderer.domElement.addEventListener('click', () => this.controls.lock());
+    if (window.matchMedia('(pointer: coarse)').matches) this.enableTouchLook();
+    else this.renderer.domElement.addEventListener('click', () => this.controls.lock());
     this.camera.position.set(0, EYE_HEIGHT, 1);
     this.build();
     window.addEventListener('keydown', (e) => this.keys.add(e.code));
@@ -48,6 +49,24 @@ export class Station {
     window.addEventListener('blur', () => this.keys.clear());
     window.addEventListener('resize', () => this.resize());
     this.resize();
+  }
+
+  /** Phones have no pointer lock, so dragging the view turns the head. */
+  private enableTouchLook() {
+    const view = this.renderer.domElement;
+    const angle = new THREE.Euler(0, 0, 0, 'YXZ');
+    let last: { id: number; x: number; y: number } | null = null;
+    view.style.touchAction = 'none';
+    view.addEventListener('pointerdown', (e) => (last = { id: e.pointerId, x: e.clientX, y: e.clientY }));
+    view.addEventListener('pointermove', (e) => {
+      if (last?.id !== e.pointerId) return;
+      angle.setFromQuaternion(this.camera.quaternion);
+      angle.y += (e.clientX - last.x) * 0.006;
+      angle.x = THREE.MathUtils.clamp(angle.x + (e.clientY - last.y) * 0.004, -1.2, 1.2);
+      this.camera.quaternion.setFromEuler(angle);
+      last = { id: e.pointerId, x: e.clientX, y: e.clientY };
+    });
+    for (const end of ['pointerup', 'pointercancel']) view.addEventListener(end, () => (last = null));
   }
 
   private add(geometry: THREE.BufferGeometry, color: number | THREE.Material, x: number, y: number, z: number) {
@@ -121,9 +140,8 @@ export class Station {
     for (const x of [-4.5, 4.5]) {
       this.box(3.4, 1.9, 0.08, 0x6b7785, x, 2.2, -7.86);
       this.add(new THREE.PlaneGeometry(3.1, 1.6), this.glow(0x050912), x, 2.2, -7.81);
-      for (let i = 0; i < 40; i++) {
-        this.add(new THREE.PlaneGeometry(0.02, 0.02), this.glow(0xdfe8f0), x - 1.5 + Math.random() * 3, 1.45 + Math.random() * 1.5, -7.8);
-      }
+      const stars = Array.from({ length: 40 }, () => new THREE.Vector3(x - 1.5 + Math.random() * 3, 1.45 + Math.random() * 1.5, -7.8));
+      this.scene.add(new THREE.Points(new THREE.BufferGeometry().setFromPoints(stars), new THREE.PointsMaterial({ color: 0xdfe8f0, size: 0.025 })));
     }
     this.add(new THREE.CircleGeometry(0.42, 32), this.glow(0x2f7fb0), 3.7, 2.35, -7.79);
 

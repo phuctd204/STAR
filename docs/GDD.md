@@ -48,7 +48,7 @@ Sinh vật trên các hành tinh đang biến đổi bất thường. Thực kh�
 - Đồ họa low-poly và tài nguyên giấy phép CC0 trong giai đoạn đầu.
 - Lưu game trên trình duyệt, chơi đơn.
 
-## Hiện trạng (v0.3)
+## Hiện trạng (v0.4)
 Khung tính năng đã chơi được từ đầu đến đoạn kết.
 
 | Phần | Đã có |
@@ -56,10 +56,13 @@ Khung tính năng đã chơi được từ đầu đến đoạn kết.
 | Trạm 3D | Cửa khoang, bàn phân tích, bếp, quầy, máy phát, giường, bảng tin, đồ trang trí |
 | Vũ trụ | Lái tàu, nhiên liệu, thiên thạch, xác tàu |
 | Hành tinh | Thủy Lam (bơi), Phong Nguyên (nhảy, gió, vực), Dạ Vọng (đèn, pin), Hỏa Diệm (dung nham, mạch lửa, nhiệt) |
-| Kinh tế | 14 nguyên liệu, 6 tính chất, 5 giống khách, 3 khách mỗi ngày, 5 loại nâng cấp, đơn giao hằng ngày |
+| Kinh tế | 14 nguyên liệu thường và 4 nguyên liệu hiếm, 6 tính chất, 5 giống khách, 3 khách mỗi ngày, 5 loại nâng cấp, đơn giao hằng ngày |
 | Nấu ăn | Canh lửa để món cháy, vừa chín hoặc hoàn hảo |
-| Gắn bó | Tim và chuyện riêng của từng giống khách, 9 thành tựu |
+| Gắn bó | Tim và chuyện riêng của từng giống khách, 10 thành tựu |
 | Công cụ | Xung đuổi thú |
+| Trùm | Mỗi hành tinh một con: báo đỏ, lao tới, đuối sức. Chỉ lúc đuối sức xung mới có tác dụng, trúng 3 lần thì ngủ và để lại nguyên liệu hiếm. Sang ngày mới lại thức |
+| Hình ảnh | Nhân vật, sinh vật và trùm có hoạt ảnh, vẽ bằng mã |
+| Điện thoại | Cần gạt, nút bấm, kéo để nhìn trong trạm, thu nhỏ khung nhìn trên màn hình thấp |
 | Sinh tồn | Máu, dưỡng khí, điện trạm, mẫu hỏng qua đêm, mất một nửa đồ khi gục |
 | Cốt truyện | 6 manh mối và một đoạn kết |
 | Khác | Lưu game, sổ trạm, hướng dẫn, âm thanh |
@@ -68,6 +71,6 @@ Mở hành tinh theo số khách đã phục vụ: Phong Nguyên ở 3, Dạ V�
 
 ## Chưa làm
 - Cân bằng độ khó và giá theo nhận xét chơi thử.
-- Đồ họa và âm thanh thật thay cho hình khối và tiếng tổng hợp.
-- Điều khiển cảm ứng cho điện thoại.
+- Tranh vẽ tay và âm thanh thật thay cho hình dựng bằng mã và tiếng tổng hợp.
+- Thử trên điện thoại thật (mới thử bằng trình duyệt giả lập).
 - Nhiều người chơi, góc nhìn thứ ba, chiến đấu phức tạp, xây thêm khoang.

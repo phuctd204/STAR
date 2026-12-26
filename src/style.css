@@ -139,3 +139,98 @@ button:disabled {
   width: max-content;
   max-width: 90vw;
 }
+
+/* On-screen controls, only created on touch screens. */
+body.touch {
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+body.touch #panel {
+  touch-action: pan-y;
+  right: 8px;
+  max-height: 94vh;
+}
+
+#stick {
+  position: fixed;
+  left: 20px;
+  bottom: 20px;
+  width: 120px;
+  height: 120px;
+  border: 1px solid #e6edf333;
+  border-radius: 50%;
+  background: #0b101699;
+  touch-action: none;
+}
+
+#stick i {
+  position: absolute;
+  top: 36px;
+  left: 36px;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: #e6edf366;
+}
+
+#pad {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  display: grid;
+  grid-template-columns: repeat(2, 64px);
+  gap: 8px;
+  direction: rtl;
+}
+
+#pad button {
+  height: 48px;
+  background: #1e2833cc;
+  touch-action: none;
+}
+
+body.panel-open #stick,
+body.panel-open #pad {
+  display: none;
+}
+
+/* Each button shows only where its key does something. */
+body[data-scene='station'] #pad :is([data-code='KeyR'], [data-code='KeyQ'], [data-code='KeyF']),
+body[data-scene='space'] #pad :is([data-code='KeyR'], [data-code='KeyQ'], [data-code='KeyF']),
+body:is([data-scene='ocean'], [data-scene='wind'], [data-scene='ember']) #pad [data-code='KeyF'] {
+  display: none;
+}
+
+/* Keeps the close button in reach on a long panel. */
+body.touch #panel > button:last-child {
+  position: sticky;
+  bottom: 0;
+  background: #1e2833;
+}
+body.touch #hint {
+  bottom: 152px;
+}
+
+@media (max-height: 500px) {
+  body {
+    font-size: 12px;
+    line-height: 16px;
+  }
+
+  body.touch #status {
+    top: 8px;
+    left: 8px;
+    max-width: 220px;
+  }
+
+  body.touch #hint {
+    bottom: 12px;
+    max-width: 46vw;
+  }
+
+  body.touch #panel .row {
+    min-height: 34px;
+  }
+}

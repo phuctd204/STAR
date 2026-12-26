@@ -150,3 +150,35 @@ test('achievements and decorations are granted once', () => {
   assert.equal(G.buyDecor(state, 'rug'), false);
   assert.equal(state.money, 0);
 });
+
+test('rare ingredients pay more and stay out of orders', () => {
+  const state = G.newState();
+  const rare = G.rareOf('ocean');
+  assert.equal(G.judge(G.SPECIES[0], [rare, rare]), 3 + 12 + G.RARE_BONUS);
+  state.orderTier = 3;
+  for (let day = 1; day < 60; day++) {
+    state.day = day;
+    assert.ok(!G.INGREDIENTS[G.dailyOrder(state).kind].rare);
+  }
+});
+
+test('the daily order stays the same when a planet opens mid-day', () => {
+  const state = G.newState();
+  const before = G.dailyOrder(state);
+  state.served = 12;
+  assert.deepEqual(G.dailyOrder(state), before);
+  G.endDay(state);
+  assert.equal(state.orderTier, 3);
+});
+
+test('guardians and wrecks return the next day', () => {
+  const state = G.newState();
+  G.defeatBoss(state, 'ocean');
+  G.defeatBoss(state, 'ocean');
+  state.salvaged.push(1);
+  assert.equal(state.giants, 1);
+  assert.deepEqual(G.parseSave(JSON.stringify(state)).bossDown, ['ocean']);
+  G.endDay(state);
+  assert.deepEqual(state.bossDown, []);
+  assert.deepEqual(state.salvaged, []);
+});

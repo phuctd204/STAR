@@ -35,6 +35,8 @@ export interface Ingredient {
   color: number;
   properties: Property[];
   planet: PlanetId;
+  /** Only a planet's guardian drops it. */
+  rare?: boolean;
 }
 
 export const INGREDIENTS: Ingredient[] = [
@@ -52,7 +54,15 @@ export const INGREDIENTS: Ingredient[] = [
   { name: 'Ớt nham thạch', color: 0xff6a3d, properties: ['warm', 'sour'], planet: 'ember' },
   { name: 'Pha lê lạnh', color: 0x9fd8ff, properties: ['calm', 'sour'], planet: 'ember' },
   { name: 'Nấm tro', color: 0xb8aaa0, properties: ['sour'], planet: 'ember' },
+  { name: 'Ngọc vực', color: 0x7fd8ff, properties: ['glow', 'calm'], planet: 'ocean', rare: true },
+  { name: 'Lông đá mây', color: 0xfff0c2, properties: ['float', 'warm'], planet: 'wind', rare: true },
+  { name: 'Tim nấm cổ', color: 0xff9ad0, properties: ['calm', 'warm'], planet: 'night', rare: true },
+  { name: 'Lõi dung nham', color: 0xffb03a, properties: ['warm', 'sour', 'corrosive'], planet: 'ember', rare: true },
 ];
+
+export const rareOf = (planet: PlanetId) => INGREDIENTS.findIndex((i) => i.rare && i.planet === planet);
+/** Extra pay for a dish that uses a rare ingredient. */
+export const RARE_BONUS = 15;
 
 export type Mishap = 'purple' | 'float' | 'shrink' | 'spin' | 'grow';
 
@@ -184,7 +194,13 @@ export interface State {
   friends: number[];
   perfects: number;
   orderDone: boolean;
-  /** Ids of achievements already rewarded. */
+  /** The furthest planet open when today began, so the order does not change mid-day. */
+  orderTier: number;
+  /** Wrecks already salvaged today. */
+  salvaged: number[];
+  /** Guardians put to sleep today. */
+  bossDown: PlanetId[];
+  giants: number;  /** Ids of achievements already rewarded. */
   achieved: string[];
   decor: string[];
   bagLevel: number;
@@ -239,6 +255,10 @@ export const newState = (): State => ({
   friends: SPECIES.map(() => 0),
   perfects: 0,
   orderDone: false,
+  orderTier: 0,
+  salvaged: [],
+  bossDown: [],
+  giants: 0,
   achieved: [],
   decor: [],
   bagLevel: 0,
@@ -273,7 +293,8 @@ export function cook(state: State, a: number, b: number, quality: Quality = 1): 
 export function judge(species: Species, [a, b]: Dish): number {
   const properties = new Set([...INGREDIENTS[a].properties, ...INGREDIENTS[b].properties]);
   if (properties.has(species.hates)) return 0;
-  return 3 + 12 * species.loves.filter((p) => properties.has(p)).length;
+  const rare = INGREDIENTS[a].rare || INGREDIENTS[b].rare ? RARE_BONUS : 0;
+  return 3 + 12 * species.loves.filter((p) => properties.has(p)).length + rare;
 }
 
 export const dishName = ([a, b]: Dish) => `${INGREDIENTS[a].name} + ${INGREDIENTS[b].name}`;
@@ -325,7 +346,9 @@ export interface Order {
 
 /** The delivery asked for today: the same all day, different from day to day. */
 export function dailyOrder(state: State): Order {
-  const open = INGREDIENTS.map((_, i) => i).filter((i) => isUnlocked(state, INGREDIENTS[i].planet));
+  const open = INGREDIENTS.map((_, i) => i).filter(
+    (i) => !INGREDIENTS[i].rare && PLANETS.findIndex((p) => p.id === INGREDIENTS[i].planet) <= state.orderTier,
+  );
   const kind = open[(state.day * 7 + 3) % open.length];
   const count = 2 + (state.day % 3);
   const worth = 1 + PLANETS.findIndex((p) => p.id === INGREDIENTS[kind].planet);
@@ -354,10 +377,11 @@ export const ACHIEVEMENTS: Achievement[] = [
   { id: 'regulars', name: 'Quán đông', goal: 'Phục vụ 15 khách', reward: 40, done: (s) => s.served >= 15 },
   { id: 'legend', name: 'Tiếng lành đồn xa', goal: 'Phục vụ 40 khách', reward: 100, done: (s) => s.served >= 40 },
   { id: 'chef', name: 'Tay lửa', goal: 'Nấu 5 món hoàn hảo', reward: 50, done: (s) => s.perfects >= 5 },
-  { id: 'scholar', name: 'Nhà nghiên cứu', goal: 'Phân tích mọi nguyên liệu', reward: 120, done: (s) => s.analyzed.every(Boolean) },
+  { id: 'scholar', name: 'Nhà nghiên cứu', goal: 'Phân tích mọi nguyên liệu', reward: 120, done: (s) => INGREDIENTS.every((item, i) => item.rare || s.analyzed[i]) },
   { id: 'explorer', name: 'Đi khắp hệ sao', goal: 'Mở cả 4 hành tinh', reward: 60, done: (s) => tier(s) === PLANETS.length - 1 },
   { id: 'friend', name: 'Tri kỷ', goal: 'Đạt 3 tim với một giống khách', reward: 60, done: (s) => SPECIES.some((_, i) => hearts(s, i) === 3) },
   { id: 'home', name: 'Ấm cúng', goal: 'Mua đủ đồ trang trí', reward: 80, done: (s) => s.decor.length === DECOR.length },
+  { id: 'giants', name: 'Người ru khổng lồ', goal: 'Ru ngủ trùm 4 lần', reward: 120, done: (s) => s.giants >= 4 },
   { id: 'quiet', name: 'Đêm yên tĩnh', goal: 'Xoa dịu lõi trạm', reward: 200, done: (s) => s.ended },
 ];
 
@@ -403,10 +427,19 @@ export function endDay(state: State): number {
   state.day++;
   state.servedToday = 0;
   state.orderDone = false;
+  state.orderTier = tier(state);
+  state.salvaged = [];
+  state.bossDown = [];
   state.energy = Math.max(0, state.energy - DAILY_ENERGY);
   // The station always leaves enough fuel to reach the nearest planet.
   state.fuel = Math.max(state.fuel, 40);
   return spoiled;
+}
+
+export function defeatBoss(state: State, planet: PlanetId) {
+  if (state.bossDown.includes(planet)) return;
+  state.bossDown.push(planet);
+  state.giants++;
 }
 
 export const fuelValue = (kind: number) => (INGREDIENTS[kind].properties.includes('warm') ? 25 : 10);
@@ -478,6 +511,10 @@ export function parseSave(text: string | null): State {
   state.day = Math.max(1, count(data.day, 1));
   state.perfects = count(data.perfects);
   state.orderDone = data.orderDone === true;
+  state.orderTier = count(data.orderTier, tier(state), PLANETS.length - 1);
+  state.salvaged = list(data.salvaged).filter((id) => Number.isInteger(id)) as number[];
+  state.bossDown = PLANETS.map((p) => p.id).filter((id) => list(data.bossDown).includes(id));
+  state.giants = count(data.giants);
   state.achieved = ids(data.achieved, ACHIEVEMENTS);
   state.decor = ids(data.decor, DECOR);
   for (const key of Object.keys(GEAR) as Gear[]) state[key] = count(data[key], 0, MAX_LEVEL);

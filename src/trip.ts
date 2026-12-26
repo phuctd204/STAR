@@ -6,8 +6,6 @@ import type { Sound } from './audio.ts';
 export interface Trip {
   cargo: number[];
   health: number;
-  /** Names of wrecks already salvaged on this trip. */
-  salvaged: number[];
 }
 
 export interface TripContext {
@@ -38,6 +36,11 @@ export abstract class TripScene extends Phaser.Scene {
     this.context = data.context;
     this.warning = '';
     this.warningUntil = 0;
+  }
+
+  /** Zooms out on small screens so enough of the map stays visible. */
+  protected fitZoom() {
+    this.cameras.main.setZoom(Phaser.Math.Clamp(this.scale.height / 700, 0.55, 1));
   }
 
   protected makeKeys() {

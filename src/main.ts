@@ -1,12 +1,11 @@
-import * as Phaser from 'phaser';
 import './style.css';
-import { play, setAmbience, toggleMute, type Sound } from './audio.ts';
+import { play, setAmbience, toggleMute, unlockAudio, type Sound } from './audio.ts';
 import * as G from './game.ts';
 import { Panel, type PanelKind } from './panels.ts';
-import { PlanetScene } from './planet.ts';
-import { SpaceScene } from './space.ts';
 import { Station } from './station.ts';
-import type { Start, Trip, TripContext, TripScene } from './trip.ts';
+import { isTouch, setupTouch } from './touch.ts';
+import type { Trip, TripContext } from './trip.ts';
+import type { Trips } from './trips.ts';
 
 const SAVE_KEY = 'star-save';
 const el = (id: string) => document.getElementById(id)!;
@@ -25,7 +24,7 @@ function readSave(): string | null {
 const saved = readSave();
 let state = G.parseSave(saved);
 let mode: 'station' | 'trip' = 'station';
-let trip: Trip = { cargo: [], health: G.maxHealth(state), salvaged: [] };
+let trip: Trip = { cargo: [], health: G.maxHealth(state) };
 let message = '';
 let messageUntil = 0;
 
@@ -79,60 +78,44 @@ const panel = new Panel(el('panel'), {
   sound: play,
 });
 
-const game = new Phaser.Game({
-  parent: 'trip',
-  scale: { mode: Phaser.Scale.RESIZE, width: window.innerWidth, height: window.innerHeight },
-});
-let booted = false;
-let pending: (() => void) | null = null;
-game.events.once(Phaser.Core.Events.READY, () => {
-  game.scene.add('space', SpaceScene);
-  game.scene.add('planet', PlanetScene);
-  booted = true;
-  if (pending) pending();
-  else game.loop.sleep();
-});
-
-/** The 2D scene in play, once Phaser has started it. */
-let current: 'space' | 'planet' = 'space';
-function activeScene(): TripScene | null {
-  if (!booted || mode !== 'trip' || !game.scene.isActive(current)) return null;
-  return game.scene.getScene(current) as TripScene;
+let trips: Trips | null = null;
+let loading: Promise<Trips> | null = null;
+function loadTrips() {
+  loading ??= import('./trips.ts').then((module) => (trips = new module.Trips(context)));
+  return loading;
 }
 
-function setMode(next: typeof mode) {
+function setMode(next: typeof mode, scene = 'station') {
   mode = next;
+  // The stylesheet uses this to show the touch buttons that matter.
+  document.body.dataset.scene = scene;
   el('station').classList.toggle('hidden', next !== 'station');
   el('trip').classList.toggle('hidden', next !== 'trip');
   el('crosshair').classList.toggle('hidden', next !== 'station');
 }
 
-function show(key: typeof current, planet?: G.PlanetId) {
-  setMode('trip');
+function show(key: 'space' | 'planet', planet?: G.PlanetId) {
+  setMode('trip', key === 'planet' ? planet : 'space');
   setAmbience(planet && key === 'planet' ? planet : 'space');
   messageUntil = 0;
-  const start = () => {
-    game.loop.wake();
-    game.scene.stop('space');
-    game.scene.stop('planet');
-    current = key;
-    game.scene.start(key, { context, planet } satisfies Start);
-  };
-  if (booted) start();
-  else pending = start;
+  status.textContent = 'Đang chuẩn bị tàu…';
+  loadTrips().then(
+    (loaded) => mode === 'trip' && loaded.show(key, planet),
+    () => {
+      loading = null;
+      returnToStation('Không tải được, kiểm tra mạng rồi thử lại');
+    },
+  );
 }
 
 function undock() {
   station.release();
-  trip = { cargo: [], health: G.maxHealth(state), salvaged: [] };
+  trip = { cargo: [], health: G.maxHealth(state) };
   show('space');
 }
 
 function returnToStation(text: string) {
-  game.scene.stop('space');
-  game.scene.stop('planet');
-  // Phaser applies the stop on its next step, so sleep only after that.
-  window.setTimeout(() => mode === 'station' && game.loop.sleep(), 100);
+  trips?.stop();
   setMode('station');
   setAmbience('station');
   refreshStation();
@@ -140,7 +123,11 @@ function returnToStation(text: string) {
   say(text);
 }
 
-const unload = (cargo: number[]) => cargo.forEach((kind) => state.storage[kind]++);
+/** Moves samples from the ship into storage, so they can never be counted twice. */
+function unload(count: number) {
+  for (const kind of trip.cargo.slice(0, count)) state.storage[kind]++;
+  trip.cargo = [];
+}
 
 // Deferred so a scene is never stopped in the middle of its own update.
 let leaving = false;
@@ -164,16 +151,18 @@ const context: TripContext = {
   leave: (planet) => once(() => show('space', planet)),
   dock: () =>
     once(() => {
-      unload(trip.cargo);
-      returnToStation(trip.cargo.length ? `Đã cất ${trip.cargo.length} mẫu vào kho` : 'Đã về trạm');
+      const count = trip.cargo.length;
+      unload(count);
+      returnToStation(count ? `Đã cất ${count} mẫu vào kho` : 'Đã về trạm');
     }),
   fail: (reason) =>
     once(() => {
-      const kept = trip.cargo.slice(0, Math.floor(trip.cargo.length / 2));
+      const kept = Math.floor(trip.cargo.length / 2);
+      const lost = trip.cargo.length - kept;
       unload(kept);
       state.fuel = Math.max(state.fuel, 25);
       play('warn');
-      returnToStation(`${reason}. Mất ${trip.cargo.length - kept.length} mẫu.`);
+      returnToStation(`${reason}. Mất ${lost} mẫu.`);
     }),
   save,
   sound: (name: Sound) => play(name),
@@ -186,17 +175,18 @@ function openPanel(kind: PanelKind) {
 }
 
 window.addEventListener('keydown', (e) => {
+  unlockAudio();
   if (e.repeat) return;
   if (e.code === 'KeyM') return say(toggleMute() ? 'Đã tắt tiếng' : 'Đã bật tiếng', 1500);
   if (panel.kind) {
-    if (panel.kind !== 'title' && panel.kind !== 'intro' && (e.code === 'KeyE' || e.code === 'Escape')) panel.close();
+    if (panel.kind !== 'title' && panel.kind !== 'intro' && (e.code === 'KeyE' || e.code === 'KeyJ' || e.code === 'Escape')) panel.close();
     else panel.press(e.code);
     return;
   }
   if (e.code === 'KeyH') return openPanel('help');
   if (e.code === 'KeyJ') return openPanel('journal');
   if (mode === 'trip') {
-    activeScene()?.press(e.code);
+    trips?.active()?.press(e.code);
     return;
   }
   const spot = station.nearby();
@@ -204,26 +194,30 @@ window.addEventListener('keydown', (e) => {
   if (spot.id === 'airlock') undock();
   else openPanel(spot.id);
 });
+window.addEventListener('pointerdown', unlockAudio);
 
 function stationHint() {
   const spot = station.nearby();
   if (spot) return `E: ${spot.label}`;
-  return 'Nhấp chuột để nhìn, WASD để đi. H: hướng dẫn, J: sổ trạm';
+  return isTouch() ? 'Kéo màn hình để nhìn, cần gạt để đi' : 'Nhấp chuột để nhìn, WASD để đi. H: hướng dẫn, J: sổ trạm';
+}
+
+/** Rewrites keyboard wording for players using the on-screen stick. */
+function forTouch(text: string) {
+  return text
+    .replace('WASD để', 'Cần gạt để')
+    .replace('A, D để đi, W để nhảy', 'Gạt ngang để đi, gạt lên để nhảy')
+    .replace('W nhảy', 'Gạt lên để nhảy');
 }
 
 let last = performance.now();
-let paused = false;
 function frame(now: number) {
   const dt = Math.min(now - last, 50) / 1000;
   last = now;
 
   // A panel opened during a trip freezes the 2D world until it is closed.
-  const pause = panel.kind !== null && mode === 'trip' && booted;
-  if (pause !== paused) {
-    paused = pause;
-    if (pause) game.loop.sleep();
-    else if (mode === 'trip') game.loop.wake();
-  }
+  if (mode === 'trip') trips?.setPaused(panel.kind !== null);
+  document.body.classList.toggle('panel-open', panel.kind !== null);
 
   let text = '';
   if (mode === 'station') {
@@ -232,10 +226,10 @@ function frame(now: number) {
     status.textContent = [`Việc cần làm: ${G.objective(state)}`, `Ngày ${state.day}`, `${state.money} xu`, `Điện: ${state.energy}`, 'Kho', kept.join(', ') || 'Chưa có gì'].join('\n');
     text = stationHint();
   } else {
-    const scene = activeScene();
+    const scene = trips?.active();
     if (scene) {
       status.textContent = scene.status();
-      text = scene.hint();
+      text = isTouch() ? forTouch(scene.hint()) : scene.hint();
     }
   }
   hint.textContent = panel.kind ? '' : now < messageUntil ? message : text;
@@ -243,13 +237,16 @@ function frame(now: number) {
   requestAnimationFrame(frame);
 }
 
+setupTouch();
 setMode('station');
 setAmbience('station');
 refreshStation();
 panel.open('title');
 requestAnimationFrame(frame);
+// Fetch the 2D half in the background so the first departure is instant.
+window.setTimeout(() => void loadTrips().catch(() => (loading = null)), 1500);
 
 // Lets the browser tests inspect the game. Removed from production builds.
 if (import.meta.env.DEV) {
-  Object.assign(window, { __star: { state: () => state, trip: () => trip, scene: activeScene } });
+  Object.assign(window, { __star: { state: () => state, trip: () => trip, scene: () => trips?.active() ?? null } });
 }

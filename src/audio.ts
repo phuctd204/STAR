@@ -59,6 +59,12 @@ export function setAmbience(next: Ambience) {
   step();
 }
 
+/** Browsers keep audio silent until the player has interacted with the page. */
+export function unlockAudio() {
+  context ??= new AudioContext();
+  if (context.state === 'suspended') void context.resume();
+}
+
 export function toggleMute() {
   muted = !muted;
   return muted;

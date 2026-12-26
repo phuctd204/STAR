@@ -32,6 +32,7 @@ export class SpaceScene extends TripScene {
 
   create() {
     makeTextures(this);
+    this.fitZoom();
     this.cameras.main.setBounds(0, 0, WORLD.width, WORLD.height).setBackgroundColor(0x05070f);
     const random = new Phaser.Math.RandomDataGenerator(['star-space']);
     for (let i = 0; i < 600; i++) {
@@ -63,7 +64,7 @@ export class SpaceScene extends TripScene {
       [1200, 1700],
     ]
       .map(([x, y], id) => ({ x, y, id }))
-      .filter(({ id }) => !this.context.trip.salvaged.includes(id))
+      .filter(({ id }) => !this.context.state.salvaged.includes(id))
       .map(({ x, y, id }) => ({ sprite: this.add.image(x, y, 'wreck'), id }));
 
     const start = this.from ? PLANET_SPOTS[this.from] : STATION;
@@ -155,11 +156,11 @@ export class SpaceScene extends TripScene {
 
   private salvage(id: number, time: number) {
     const { state, trip } = this.context;
-    trip.salvaged.push(id);
+    state.salvaged.push(id);
     state.money += 12;
     state.fuel = Math.min(maxFuel(state), state.fuel + 15);
     let found = '';
-    const open = INGREDIENTS.map((_, i) => i).filter((i) => isUnlocked(state, INGREDIENTS[i].planet));
+    const open = INGREDIENTS.map((_, i) => i).filter((i) => !INGREDIENTS[i].rare && isUnlocked(state, INGREDIENTS[i].planet));
     if (trip.cargo.length < capacity(state)) {
       const kind = Phaser.Math.RND.pick(open);
       trip.cargo.push(kind);

@@ -1,9 +1,11 @@
 import * as Phaser from 'phaser';
-import { INGREDIENTS, PLANETS, capacity, maxHealth, maxOxygen, pulseCooldown, type PlanetId } from './game.ts';
+import { animate, type Animated } from './art.ts';
+import { BOSS_HEALTH, Boss } from './boss.ts';
+import { INGREDIENTS, PLANETS, capacity, defeatBoss, maxHealth, maxOxygen, pulseCooldown, rareOf, type PlanetId } from './game.ts';
 import { Scenery } from './scenery.ts';
-import { Volcano } from './volcano.ts';
 import { makeTextures } from './textures.ts';
 import { TripScene, type Start } from './trip.ts';
+import { Volcano } from './volcano.ts';
 
 interface Circle {
   x: number;
@@ -18,8 +20,11 @@ interface Box {
   h: number;
 }
 
+type CreatureKind = 'hunter' | 'spiker' | 'moth' | 'lurker' | 'drake';
+
 interface Creature {
   sprite: Phaser.GameObjects.Image;
+  kind: CreatureKind;
   home: Phaser.Math.Vector2;
   restUntil: number;
 }
@@ -35,6 +40,12 @@ const SIZES: Record<PlanetId, { width: number; height: number }> = {
   wind: { width: 4600, height: 1500 },
   night: { width: 4000, height: 1600 },
   ember: { width: 4600, height: 1500 },
+};
+const LAIRS: Record<PlanetId, { x: number; y: number }> = {
+  ocean: { x: 450, y: 2100 },
+  wind: { x: 4300, y: 1050 },
+  night: { x: 3700, y: 1150 },
+  ember: { x: 4300, y: 1050 },
 };
 const LAND_COLORS = {
   wind: { sky: [0x6d86a8, 0xd9b98a], ground: 0x8a6a48, top: 0xb7955f },
@@ -62,6 +73,7 @@ export class PlanetScene extends TripScene {
   private over = false;
   private scenery!: Scenery;
   private volcano?: Volcano;
+  private boss?: Boss;
   private pulseReadyAt = 0;
 
   constructor() {
@@ -92,8 +104,10 @@ export class PlanetScene extends TripScene {
     this.over = false;
     this.shade = undefined;
     this.volcano = undefined;
+    this.boss = undefined;
     this.pulseReadyAt = 0;
     this.cameras.main.setBounds(0, 0, width, height);
+    this.fitZoom();
 
     // A fixed seed per planet keeps each map the same on every visit.
     const random = new Phaser.Math.RandomDataGenerator([`star-${this.planet}`]);
@@ -101,9 +115,11 @@ export class PlanetScene extends TripScene {
     if (this.planet === 'ocean') this.buildOcean(random);
     else this.buildLand(random);
     this.add.image(this.pad.x, this.pad.y, 'ship');
+    // A sleeping guardian does not come back until the next day.
+    if (!this.context.state.bossDown.includes(this.planet)) this.boss = new Boss(this, this.planet, LAIRS[this.planet]);
     const swimming = this.planet === 'ocean';
     // On land the pad sits 45 above the ground and the walker is 46 tall, so +22 stands on it.
-    this.player = this.add.image(this.pad.x, this.pad.y + (swimming ? 100 : 22), swimming ? 'diver' : 'walker');
+    this.player = this.add.image(this.pad.x, this.pad.y + (swimming ? 100 : 22), swimming ? 'diver0' : 'walker0');
     if (this.planet === 'night') this.shade = this.add.image(this.player.x, this.player.y, 'lamp-on').setScale(6).setDepth(10);
     this.scenery.foreground();
     this.cameras.main.startFollow(this.player, true, 0.12, 0.12);
@@ -114,8 +130,8 @@ export class PlanetScene extends TripScene {
     this.items.push({ kind, readyAt, sprite: this.add.image(x, y, `item${kind}`) });
   }
 
-  private addCreature(texture: string, x: number, y: number) {
-    this.creatures.push({ sprite: this.add.image(x, y, texture), home: new Phaser.Math.Vector2(x, y), restUntil: 0 });
+  private addCreature(kind: CreatureKind, x: number, y: number) {
+    this.creatures.push({ kind, sprite: this.add.image(x, y, `${kind}0`), home: new Phaser.Math.Vector2(x, y), restUntil: 0 });
   }
 
   private backdrop(top: number, bottom: number) {
@@ -203,7 +219,7 @@ export class PlanetScene extends TripScene {
       g.fillStyle(colors.top).fillRect(x, y, w, 10);
     }
 
-    const kinds = INGREDIENTS.map((_, i) => i).filter((i) => INGREDIENTS[i].planet === this.planet);
+    const kinds = INGREDIENTS.map((_, i) => i).filter((i) => INGREDIENTS[i].planet === this.planet && !INGREDIENTS[i].rare);
     for (let i = 0; i < 33; i++) {
       const perch = random.pick(perches);
       this.addItem(kinds[i % kinds.length], random.between(perch.x + 20, perch.x + perch.w - 20), perch.y - 18);
@@ -236,7 +252,7 @@ export class PlanetScene extends TripScene {
     }
   }
 
-  /** Stuns and pushes away every creature close by. */
+  /** Stuns and pushes away every creature close by, and wears down a tired guardian. */
   private pulse() {
     const time = this.time.now;
     if (time < this.pulseReadyAt) return;
@@ -254,6 +270,30 @@ export class PlanetScene extends TripScene {
       sprite.y += ((sprite.y - y) / (distance || 1)) * 90;
     }
     this.context.sound('pulse');
+    this.strikeBoss(time);
+  }
+
+  private strikeBoss(time: number) {
+    if (!this.boss) return;
+    const result = this.boss.pulse(this.player, time);
+    if (result === 'resisted') this.warn('Xung bật ra. Đợi nó lao xong và đuối sức', time);
+    if (result === 'hurt') {
+      // A clean hit recharges quickly so the fight keeps moving.
+      this.pulseReadyAt = time + 2500;
+      this.cameras.main.shake(250, 0.01);
+      this.warn('Trúng rồi', time);
+    }
+    if (result === 'down') {
+      this.boss = undefined;
+      const { state, trip } = this.context;
+      const prize = rareOf(this.planet);
+      defeatBoss(state, this.planet);
+      this.context.save();
+      this.context.sound('good');
+      if (trip.cargo.length < capacity(state)) trip.cargo.push(prize);
+      else this.addItem(prize, this.player.x, this.player.y, time + 1500);
+      this.warn(`Nó ngủ thiếp đi, để lại ${INGREDIENTS[prize].name}`, time);
+    }
   }
 
   status() {
@@ -262,8 +302,10 @@ export class PlanetScene extends TripScene {
       const n = trip.cargo.filter((k) => k === kind).length;
       return n ? `${item.name}: ${n}` : '';
     }).filter(Boolean);
+    const boss = this.boss?.engaged(this.player) ? `Trùm: ${'●'.repeat(this.boss.health)}${'○'.repeat(BOSS_HEALTH - this.boss.health)}` : '';
     return [
       PLANETS.find((p) => p.id === this.planet)!.name,
+      boss,
       `Máu: ${Math.ceil(trip.health)}/${maxHealth(state)}`,
       `Dưỡng khí: ${Math.ceil(this.oxygen)}`,
       this.planet === 'ocean' ? `Độ sâu: ${Math.max(0, Math.round((this.player.y - this.pad.y) / 10))} m` : '',
@@ -271,7 +313,7 @@ export class PlanetScene extends TripScene {
       this.volcano ? `Nhiệt: ${Math.ceil(this.volcano.heat)}/100` : '',
       this.time.now < this.pulseReadyAt ? `Xung: còn ${Math.ceil((this.pulseReadyAt - this.time.now) / 1000)} giây` : 'Xung: sẵn sàng (R)',
       `Khoang: ${trip.cargo.length}/${capacity(state)}`,
-      ...counts,
+      counts.join(', '),
     ]
       .filter(Boolean)
       .join('\n');
@@ -279,6 +321,8 @@ export class PlanetScene extends TripScene {
 
   hint() {
     if (this.warning) return this.warning;
+    if (this.boss?.tired && this.boss.engaged(this.player)) return 'Nó đuối sức, phát xung ngay (R)';
+    if (this.boss?.engaged(this.player)) return 'Né cú lao, đợi nó đuối sức rồi phát xung (R)';
     if (this.wind) return 'Gió mạnh';
     if (this.atShip()) return 'E: rời hành tinh';
     if (this.planet === 'ocean') return 'WASD để bơi, Q để bỏ món vừa nhặt';
@@ -290,7 +334,7 @@ export class PlanetScene extends TripScene {
   update(time: number, delta: number) {
     if (this.over) return;
     const dt = Math.min(delta, 50) / 1000;
-    if (this.planet === 'ocean') this.swim(dt);
+    if (this.planet === 'ocean') this.swim(dt, time);
     else this.walk(dt, time);
 
     // Air runs out faster deeper in the ocean: up to 2.5 times at the bottom.
@@ -298,13 +342,15 @@ export class PlanetScene extends TripScene {
     this.oxygen = this.atShip() ? maxOxygen(this.context.state) : Math.max(0, this.oxygen - drain * dt);
 
     for (const creature of this.creatures) this.move(creature, time, dt);
+    if (this.boss?.update(time, dt, this.player)) this.hurt(25, 'Bị trùm húc, mất 25 máu', time);
     if (this.volcano) {
       const { damage, burned } = this.volcano.update(time, dt, this.player, this.atShip());
       if (burned) this.hurt(damage, 'Trúng mạch lửa, mất 18 máu', time);
       else this.context.trip.health = Math.max(0, this.context.trip.health - damage);
       if (this.volcano.heat >= 100) this.warn('Quá nóng, tìm hơi lạnh', time);
     }
-    this.scenery.update(time, dt);    this.collect(time);
+    this.scenery.update(time, dt);
+    this.collect(time);
     this.light(dt);
     this.fadeWarning(time);
 
@@ -317,13 +363,15 @@ export class PlanetScene extends TripScene {
     this.context.fail(reason);
   }
 
-  private swim(dt: number) {
+  private swim(dt: number, time: number) {
     const { x, y } = this.axis();
     const move = new Phaser.Math.Vector2(x, y).normalize();
     this.player.x += move.x * 260 * dt;
     this.player.y += move.y * 260 * dt;
     if (x) this.player.setFlipX(x < 0);
     this.player.rotation = Phaser.Math.Linear(this.player.rotation, move.y * 0.5 * (this.player.flipX ? -1 : 1), 0.12);
+    // The legs keep treading water slowly when still.
+    animate(this.player, 'diver', x || y ? time : time / 3);
     this.collideCircles(this.player, 18);
     this.player.y = Math.min(this.player.y, this.size.height - 58);
   }
@@ -383,6 +431,10 @@ export class PlanetScene extends TripScene {
     }
     player.y = Math.max(halfH, player.y);
 
+    if (!this.grounded) player.setTexture('walker-jump');
+    else if (x) animate(player, 'walker', time);
+    else player.setTexture('walker1');
+
     if (player.y > this.size.height - 200 + PIT_DEPTH) {
       this.hurt(30, 'Rơi xuống vực, mất 30 máu', time);
       player.setPosition(this.pad.x, this.pad.y);
@@ -398,25 +450,32 @@ export class PlanetScene extends TripScene {
   }
 
   private move(creature: Creature, time: number, dt: number) {
-    const { sprite, home } = creature;
+    const { sprite, home, kind } = creature;
     const { player } = this;
+    // A stunned creature hangs still until it recovers.
+    if (time <= creature.restUntil) return;
+    sprite.clearTint();
+    animate(sprite, kind as Animated, time + home.x);
     const distance = Phaser.Math.Distance.Between(sprite.x, sprite.y, player.x, player.y);
     const leashed = Phaser.Math.Distance.Between(sprite.x, sprite.y, home.x, home.y) < 600;
-    const kind = sprite.texture.key;
-    const rested = time > creature.restUntil;
-    if (rested) sprite.clearTint();
-    else return;
     // Moths chase the lamp; lurkers only dare to move in the dark.
-    const notices =
-      kind === 'hunter' ? distance < 320 : kind === 'drake' ? distance < 340 : kind === 'moth' ? this.lampOn && distance < 420 : kind === 'lurker' ? !this.lampOn && distance < 380 : false;
-    const chasing = rested && leashed && notices;
+    const notices: Record<CreatureKind, boolean> = {
+      hunter: distance < 320,
+      drake: distance < 340,
+      moth: this.lampOn && distance < 420,
+      lurker: !this.lampOn && distance < 380,
+      spiker: false,
+    };
+    const chasing = leashed && notices[kind];
 
-    let target = { x: home.x, y: home.y };
-    if (chasing) target = player;
-    else if (kind === 'hunter') target = { x: home.x + Math.sin(time / 1800) * 220, y: home.y + Math.sin(time / 900) * 40 };
-    else if (kind === 'spiker') target = { x: home.x + Math.sin(time / 1500 + home.x) * 180, y: home.y + Math.cos(time / 1100 + home.x) * 120 };
-    else if (kind === 'drake') target = { x: home.x + Math.sin(time / 1700 + home.x) * 240, y: home.y + Math.sin(time / 600) * 50 };
-    else if (kind === 'moth') target = { x: home.x + Math.sin(time / 1300) * 90, y: home.y + Math.sin(time / 700) * 60 };
+    const wander: Record<CreatureKind, { x: number; y: number }> = {
+      hunter: { x: home.x + Math.sin(time / 1800) * 220, y: home.y + Math.sin(time / 900) * 40 },
+      spiker: { x: home.x + Math.sin(time / 1500 + home.x) * 180, y: home.y + Math.cos(time / 1100 + home.x) * 120 },
+      drake: { x: home.x + Math.sin(time / 1700 + home.x) * 240, y: home.y + Math.sin(time / 600) * 50 },
+      moth: { x: home.x + Math.sin(time / 1300) * 90, y: home.y + Math.sin(time / 700) * 60 },
+      lurker: home,
+    };
+    const target = chasing ? player : wander[kind];
 
     const step = new Phaser.Math.Vector2(target.x - sprite.x, target.y - sprite.y);
     if (step.length() > 4) {
@@ -427,7 +486,7 @@ export class PlanetScene extends TripScene {
       sprite.setFlipX(step.x < 0);
       if (kind === 'hunter') this.collideCircles(sprite, 26);
     }
-    if (rested && distance < (kind === 'hunter' ? 46 : 34)) {
+    if (distance < (kind === 'hunter' ? 46 : 34)) {
       creature.restUntil = time + 3000;
       if (kind === 'hunter') {
         this.oxygen = Math.max(0, this.oxygen - 12);

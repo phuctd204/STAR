@@ -28,6 +28,8 @@ const HELP = [
   'Biển: WASD để bơi. Đất liền: A, D đi, W nhảy, F tắt mở đèn.',
   'R phát xung đuổi thú. Q bỏ món vừa nhặt.',
   'J mở sổ. H xem hướng dẫn. M tắt tiếng.',
+  'Điện thoại: cần gạt để đi, kéo màn hình để nhìn trong trạm, nút ở góc phải thay cho phím.',
+  'Mỗi hành tinh có một trùm giữ nguyên liệu hiếm. Xung chỉ có tác dụng khi nó đuối sức.',
   'Một ngày: đi lấy nguyên liệu, phân tích, nấu, phục vụ tối đa 3 khách rồi đi ngủ.',
 ];
 

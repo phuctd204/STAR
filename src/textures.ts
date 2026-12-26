@@ -1,4 +1,5 @@
 import * as Phaser from 'phaser';
+import { drawActors } from './art.ts';
 import { INGREDIENTS, PLANETS } from './game.ts';
 
 type Paint = (g: Phaser.GameObjects.Graphics) => void;
@@ -63,6 +64,14 @@ const ITEM_SHAPES: ((g: Phaser.GameObjects.Graphics, color: number) => void)[] =
   },
 ];
 
+/** Rare ingredients: a faceted stone inside a soft halo. */
+function drawGem(g: Phaser.GameObjects.Graphics, color: number) {
+  g.fillStyle(color, 0.25).fillCircle(16, 16, 16);
+  g.fillStyle(color).fillTriangle(16, 4, 5, 14, 27, 14).fillTriangle(5, 14, 27, 14, 16, 29);
+  g.fillStyle(0xffffff, 0.6).fillTriangle(16, 4, 11, 14, 17, 14);
+  g.lineStyle(2, 0xffffff, 0.8).lineBetween(26, 2, 26, 10).lineBetween(22, 6, 30, 6);
+}
+
 function canvasHole(scene: Phaser.Scene, key: string, inner: number, outer: number) {
   const texture = scene.textures.createCanvas(key, 512, 512)!;
   const context = texture.getContext();
@@ -76,7 +85,7 @@ function canvasHole(scene: Phaser.Scene, key: string, inner: number, outer: numb
 
 /** Draws every sprite once. All creatures face right. */
 export function makeTextures(scene: Phaser.Scene) {
-  if (scene.textures.exists('diver')) return;
+  if (scene.textures.exists('diver0')) return;
   const draw = (key: string, width: number, height: number, paint: Paint) => {
     const g = scene.make.graphics({}, false);
     paint(g);
@@ -84,53 +93,7 @@ export function makeTextures(scene: Phaser.Scene) {
     g.destroy();
   };
 
-  draw('diver', 52, 36, (g) => {
-    g.fillStyle(0x6b7785).fillRoundedRect(12, 4, 20, 10, 4);
-    g.fillStyle(0x2f3b48).fillTriangle(0, 12, 12, 20, 0, 30);
-    g.fillStyle(0xf2b84b).fillRoundedRect(9, 12, 28, 15, 7);
-    g.fillStyle(0xdfe6ee).fillCircle(39, 17, 11);
-    g.fillStyle(0x1b3a52).fillCircle(42, 17, 6);
-  });
-  draw('walker', 32, 46, (g) => {
-    g.fillStyle(0x6b7785).fillRoundedRect(2, 16, 9, 18, 3);
-    g.fillStyle(0x2f3b48).fillRect(9, 34, 6, 12).fillRect(19, 34, 6, 12);
-    g.fillStyle(0xf2b84b).fillRoundedRect(7, 16, 20, 21, 7);
-    g.fillStyle(0xdfe6ee).fillCircle(17, 11, 11);
-    g.fillStyle(0x1b3a52).fillCircle(20, 11, 6);
-  });
-  draw('hunter', 120, 60, (g) => {
-    g.fillStyle(0x5b3b52).fillTriangle(0, 8, 34, 30, 0, 52);
-    g.fillEllipse(66, 30, 84, 42);
-    g.fillStyle(0x3d2637).fillTriangle(50, 12, 72, 0, 80, 12);
-    g.fillStyle(0xf2e9d8);
-    for (let x = 86; x < 106; x += 7) g.fillTriangle(x, 36, x + 3, 46, x + 6, 36);
-    g.fillStyle(0xffd25e).fillCircle(90, 22, 6);
-    g.fillStyle(0x14080f).fillCircle(92, 22, 3);
-  });
-  draw('spiker', 56, 56, (g) => {
-    g.fillStyle(0x8a4f3d);
-    for (let i = 0; i < 10; i++) {
-      const a = (i * Math.PI) / 5;
-      g.fillTriangle(28 + Math.cos(a - 0.3) * 15, 28 + Math.sin(a - 0.3) * 15, 28 + Math.cos(a) * 27, 28 + Math.sin(a) * 27, 28 + Math.cos(a + 0.3) * 15, 28 + Math.sin(a + 0.3) * 15);
-    }
-    g.fillCircle(28, 28, 17);
-    g.fillStyle(0xffe08a).fillCircle(34, 24, 5);
-  });
-  draw('moth', 60, 44, (g) => {
-    g.fillStyle(0x9a8fc4).fillTriangle(30, 22, 2, 2, 10, 40).fillTriangle(30, 22, 58, 2, 50, 40);
-    g.fillStyle(0x4b4368).fillEllipse(30, 24, 12, 30);
-    g.fillStyle(0xff6a6a).fillCircle(27, 13, 3).fillCircle(34, 13, 3);
-  });
-  draw('lurker', 64, 48, (g) => {
-    g.fillStyle(0x231c33).fillEllipse(32, 30, 60, 34);
-    g.fillStyle(0xfff0a0).fillCircle(40, 24, 4).fillCircle(52, 24, 4);
-  });
-  draw('drake', 76, 48, (g) => {
-    g.fillStyle(0xa8362a).fillTriangle(24, 24, 40, 2, 52, 24).fillTriangle(2, 14, 26, 26, 2, 34);
-    g.fillStyle(0xd4553f).fillEllipse(44, 28, 46, 24);
-    g.fillCircle(62, 22, 12);
-    g.fillStyle(0xffe08a).fillCircle(66, 20, 4);
-  });
+  drawActors(draw);
   draw('fish', 34, 18, (g) => {
     g.fillStyle(0xffffff).fillEllipse(21, 9, 24, 12).fillTriangle(0, 2, 12, 9, 0, 16);
     g.fillStyle(0x10202c).fillCircle(27, 8, 2);
@@ -175,7 +138,7 @@ export function makeTextures(scene: Phaser.Scene) {
   draw('star', 4, 4, (g) => {
     g.fillStyle(0xffffff).fillCircle(2, 2, 2);
   });
-  INGREDIENTS.forEach((item, i) => draw(`item${i}`, 32, 32, (g) => ITEM_SHAPES[i](g, item.color)));
+  INGREDIENTS.forEach((item, i) => draw(`item${i}`, 32, 32, (g) => (item.rare ? drawGem : ITEM_SHAPES[i])(g, item.color)));
 
   canvasHole(scene, 'lamp-on', 34, 78);
   canvasHole(scene, 'lamp-off', 8, 22);
