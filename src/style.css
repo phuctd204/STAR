@@ -1,0 +1,54 @@
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: #0b1016;
+  color: #e6edf3;
+  font: 14px/20px system-ui, sans-serif;
+}
+
+#station,
+#dive {
+  position: fixed;
+  inset: 0;
+}
+
+.hidden {
+  visibility: hidden;
+}
+
+#crosshair {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  width: 4px;
+  height: 4px;
+  margin: -2px;
+  border-radius: 50%;
+  background: #e6edf3;
+}
+
+#status,
+#hint {
+  position: fixed;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: #0b1016cc;
+  pointer-events: none;
+  white-space: pre-line;
+}
+
+#status {
+  top: 16px;
+  left: 16px;
+}
+
+#hint {
+  bottom: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  text-align: center;
+  width: max-content;
+  max-width: 90vw;
+}
