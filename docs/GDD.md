@@ -53,7 +53,9 @@ Khung tính năng đã chơi được từ đầu đến đoạn kết.
 
 | Phần | Đã có |
 |---|---|
-| Trạm 3D | Cửa khoang, bàn phân tích, bếp, quầy, máy phát, giường, bảng tin, đồ trang trí |
+| Trạm 3D | Cửa khoang, bàn phân tích, bếp, quầy, máy phát, giường, bảng tin, đồ trang trí. Sàn và tường có vân, cửa sổ nhìn ra vũ trụ, khách quay theo người chơi |
+| Dẫn đường | Mũi nhọn vàng nổi trên chỗ làm việc tiếp theo |
+| Cài đặt | Âm lượng nhạc, âm lượng tiếng động, độ nhạy góc nhìn |
 | Vũ trụ | Lái tàu, nhiên liệu, thiên thạch, xác tàu |
 | Hành tinh | Thủy Lam (bơi), Phong Nguyên (nhảy, gió, vực), Dạ Vọng (đèn, pin), Hỏa Diệm (dung nham, mạch lửa, nhiệt) |
 | Kinh tế | 14 nguyên liệu thường và 4 nguyên liệu hiếm, 6 tính chất, 5 giống khách, 3 khách mỗi ngày, 5 loại nâng cấp, đơn giao hằng ngày |

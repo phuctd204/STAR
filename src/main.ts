@@ -51,6 +51,7 @@ function refreshStation() {
   station.setEnergy(state.energy);
   station.setDish(state.dish);
   station.setDecor(state.decor);
+  station.setGoal(G.nextStop(state));
 }
 
 const panel = new Panel(el('panel'), {
@@ -62,6 +63,7 @@ const panel = new Panel(el('panel'), {
     station.setEnergy(state.energy);
     station.setDish(state.dish);
     station.setDecor(state.decor);
+    station.setGoal(G.nextStop(state));
     // Sleeping brings a new first customer.
     if (panel.kind === 'bunk') station.setCustomer(waiting());
   },
@@ -185,6 +187,7 @@ window.addEventListener('keydown', (e) => {
   }
   if (e.code === 'KeyH') return openPanel('help');
   if (e.code === 'KeyJ') return openPanel('journal');
+  if (e.code === 'KeyO') return openPanel('settings');
   if (mode === 'trip') {
     trips?.active()?.press(e.code);
     return;

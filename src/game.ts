@@ -416,6 +416,19 @@ export function objective(state: State): string {
   return next ? `Nấu và phục vụ, còn ${next.unlockAt - state.served} khách nữa mở ${next.name}` : 'Nấu cho khách và nghe họ kể';
 }
 
+export type Stop = 'airlock' | 'lab' | 'kitchen' | 'counter' | 'generator' | 'bunk';
+
+/** Where in the station the current objective is carried out. */
+export function nextStop(state: State): Stop {
+  const stocked = state.storage.reduce((sum, n) => sum + n, 0);
+  if (state.dish) return 'counter';
+  if (state.servedToday >= CUSTOMERS_PER_DAY) return 'bunk';
+  if (stocked < 2) return 'airlock';
+  if (!state.analyzed.some(Boolean) || canFinish(state)) return 'lab';
+  if (state.clues >= CLUES.length && !state.ended) return FINALE_SAMPLES.every((k) => state.storage[k] > 0) ? 'generator' : 'airlock';
+  return 'kitchen';
+}
+
 /** Starts the next day and returns how many samples spoiled. */
 export function endDay(state: State): number {
   let spoiled = 0;

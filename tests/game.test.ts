@@ -1,6 +1,26 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as G from '../src/game.ts';
+import { parseSettings } from '../src/settings.ts';
+
+test('the marker follows the current task', () => {
+  const state = G.newState();
+  assert.equal(G.nextStop(state), 'airlock');
+  state.storage[0] = 2;
+  assert.equal(G.nextStop(state), 'lab');
+  state.analyzed[0] = true;
+  assert.equal(G.nextStop(state), 'kitchen');
+  state.dish = [0, 0];
+  assert.equal(G.nextStop(state), 'counter');
+  state.dish = null;
+  state.servedToday = G.CUSTOMERS_PER_DAY;
+  assert.equal(G.nextStop(state), 'bunk');
+});
+
+test('bad stored settings fall back to the defaults', () => {
+  assert.deepEqual(parseSettings('{oops'), { music: 1, effects: 1, look: 1 });
+  assert.deepEqual(parseSettings('{"music":0,"effects":99,"look":"fast"}'), { music: 0, effects: 1, look: 1 });
+});
 
 test('analysis uses a sample and energy, once', () => {
   const state = G.newState();

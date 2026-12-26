@@ -27,6 +27,7 @@ body {
   margin: -2px;
   border-radius: 50%;
   background: #e6edf3;
+  pointer-events: none;
 }
 
 #status,
@@ -89,6 +90,11 @@ button {
 button:disabled {
   opacity: 0.4;
   cursor: default;
+}
+
+input[type='range'] {
+  width: 55%;
+  accent-color: #f2b84b;
 }
 
 .heat {

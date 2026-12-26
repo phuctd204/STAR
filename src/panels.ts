@@ -1,8 +1,9 @@
 import * as G from './game.ts';
 import { DECOR, INTRO, STORIES } from './content.ts';
 import type { Sound } from './audio.ts';
+import { OPTIONS, saveSettings, settings } from './settings.ts';
 
-export type PanelKind = 'title' | 'intro' | 'help' | 'journal' | 'lab' | 'kitchen' | 'counter' | 'generator' | 'bunk' | 'board' | 'ending';
+export type PanelKind = 'title' | 'intro' | 'help' | 'journal' | 'lab' | 'kitchen' | 'counter' | 'generator' | 'bunk' | 'board' | 'ending' | 'settings';
 
 export interface PanelHooks {
   state(): G.State;
@@ -27,7 +28,8 @@ const HELP = [
   'Vũ trụ: WASD để lái, E để đáp xuống hoặc cập bến.',
   'Biển: WASD để bơi. Đất liền: A, D đi, W nhảy, F tắt mở đèn.',
   'R phát xung đuổi thú. Q bỏ món vừa nhặt.',
-  'J mở sổ. H xem hướng dẫn. M tắt tiếng.',
+  'J mở sổ. H xem hướng dẫn. O mở cài đặt. M tắt tiếng.',
+  'Mũi nhọn vàng trong trạm chỉ chỗ làm việc tiếp theo.',
   'Điện thoại: cần gạt để đi, kéo màn hình để nhìn trong trạm, nút ở góc phải thay cho phím.',
   'Mỗi hành tinh có một trùm giữ nguyên liệu hiếm. Xung chỉ có tác dụng khi nó đuối sức.',
   'Một ngày: đi lấy nguyên liệu, phân tích, nấu, phục vụ tối đa 3 khách rồi đi ngủ.',
@@ -45,6 +47,7 @@ const TITLES: Record<PanelKind, string> = {
   bunk: 'Giường nghỉ',
   board: 'Bảng tin',
   ending: 'Đêm yên tĩnh',
+  settings: 'Cài đặt',
 };
 
 /** Seconds for the heat marker to cross the bar and come back. */
@@ -152,7 +155,30 @@ export class Panel {
   }
 
   private help(): Node[] {
-    return HELP.map((line) => make('p', line));
+    return [...HELP.map((line) => make('p', line)), this.settingsButton()];
+  }
+
+  private settingsButton() {
+    return this.button('Cài đặt', true, () => this.open('settings'));
+  }
+
+  private settings(): Node[] {
+    return OPTIONS.map(({ id, label, min, max }) => {
+      const slider = make('input');
+      slider.type = 'range';
+      slider.min = String(min);
+      slider.max = String(max);
+      slider.step = '0.1';
+      slider.value = String(settings[id]);
+      slider.addEventListener('input', () => {
+        settings[id] = Number(slider.value);
+        saveSettings();
+      });
+      slider.addEventListener('change', () => this.hooks.sound('ui'));
+      const node = make('label', label, slider);
+      node.className = 'row';
+      return node;
+    });
   }
 
   private journal(): Node[] {
@@ -172,6 +198,7 @@ export class Panel {
         return [make('p', `${species.name} ${bar}`), ...(hearts ? [make('ul', ...STORIES[i].slice(0, hearts).map((s) => make('li', s)))] : [])];
       });
     return [
+      this.settingsButton(),
       make('h3', 'Hành tinh'),
       make('ul', ...planets),
       make('h3', `Manh mối ${state.clues}/${G.CLUES.length}`),

@@ -1,4 +1,5 @@
 // Short synthesized tones, so the game needs no sound files.
+import { settings } from './settings.ts';
 
 export type Sound = 'pickup' | 'hurt' | 'coin' | 'ui' | 'warn' | 'good' | 'pulse';
 
@@ -32,6 +33,9 @@ let timer: number | undefined;
 let beat = 0;
 
 function voice(frequency: number, volume: number, seconds: number) {
+  volume *= settings.music;
+  // An exponential ramp cannot reach zero.
+  if (volume <= 0.0001) return;
   const start = context!.currentTime;
   const oscillator = context!.createOscillator();
   const gain = context!.createGain();
@@ -71,7 +75,7 @@ export function toggleMute() {
 }
 
 export function play(sound: Sound) {
-  if (muted) return;
+  if (muted || settings.effects <= 0) return;
   // Browsers only allow audio after the player has pressed or clicked something.
   context ??= new AudioContext();
   void context.resume();
@@ -82,8 +86,8 @@ export function play(sound: Sound) {
     const gain = context!.createGain();
     oscillator.type = wave;
     oscillator.frequency.value = frequency;
-    gain.gain.setValueAtTime(0.05, start);
-    gain.gain.exponentialRampToValueAtTime(0.001, start + length);
+    gain.gain.setValueAtTime(0.05 * settings.effects, start);
+    gain.gain.exponentialRampToValueAtTime(0.001 * settings.effects, start + length);
     oscillator.connect(gain).connect(context!.destination);
     oscillator.start(start);
     oscillator.stop(start + length);

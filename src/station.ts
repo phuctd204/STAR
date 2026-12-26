@@ -2,11 +2,20 @@ import * as THREE from 'three';
 import { PointerLockControls } from 'three/addons/controls/PointerLockControls.js';
 import type { Dish, Mishap } from './game.ts';
 import { customerModel, decorModel, dishModel } from './models.ts';
+import { ceilingMaterial, dressRoom, floorMaterial, wallMaterial } from './room.ts';
+import { settings } from './settings.ts';
 
 const HALF_ROOM = 8;
 const EYE_HEIGHT = 1.7;
 const SPEED = 4.5;
 const REACH = 2.6;
+/** Furniture the player cannot walk through, as centre and half size on the floor. */
+const SOLIDS = [
+  [-6.8, -2, 0.85, 1.6],
+  [6.8, -2, 0.85, 1.6],
+  [-6.6, 4, 0.95, 0.95],
+  [6.8, 4, 0.95, 1.5],
+];
 
 export type SpotId = 'airlock' | 'lab' | 'kitchen' | 'counter' | 'generator' | 'bunk' | 'board';
 
@@ -35,6 +44,10 @@ export class Station {
   private reaction = 0;
   private mishap: Mishap | null = null;
   private time = 0;
+  private animateRoom: (time: number) => void = () => {};
+  private marker = new THREE.Mesh(new THREE.OctahedronGeometry(0.16), new THREE.MeshBasicMaterial({ color: 0xffd25e, depthTest: false, transparent: true }));
+  private markerHeight = new Map<SpotId, number>();
+  private goal: SpotId | null = null;
 
   constructor(parent: HTMLElement) {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -61,8 +74,8 @@ export class Station {
     view.addEventListener('pointermove', (e) => {
       if (last?.id !== e.pointerId) return;
       angle.setFromQuaternion(this.camera.quaternion);
-      angle.y += (e.clientX - last.x) * 0.006;
-      angle.x = THREE.MathUtils.clamp(angle.x + (e.clientY - last.y) * 0.004, -1.2, 1.2);
+      angle.y += (e.clientX - last.x) * 0.006 * settings.look;
+      angle.x = THREE.MathUtils.clamp(angle.x + (e.clientY - last.y) * 0.004 * settings.look, -1.2, 1.2);
       this.camera.quaternion.setFromEuler(angle);
       last = { id: e.pointerId, x: e.clientX, y: e.clientY };
     });
@@ -97,6 +110,11 @@ export class Station {
     context.font = '500 46px system-ui, sans-serif';
     context.textAlign = 'center';
     context.textBaseline = 'middle';
+    const width = context.measureText(text).width + 56;
+    context.fillStyle = '#0b1016d9';
+    context.beginPath();
+    context.roundRect(256 - width / 2, 10, width, 76, 16);
+    context.fill();
     context.fillStyle = '#e6edf3';
     context.fillText(text, 256, 48);
     const texture = new THREE.CanvasTexture(canvas);
@@ -110,6 +128,7 @@ export class Station {
   private spot(id: SpotId, label: string, x: number, z: number, height: number) {
     this.spots.push({ id, label, position: new THREE.Vector3(x, EYE_HEIGHT, z) });
     this.label(label, x, height, z);
+    this.markerHeight.set(id, height + 0.4);
   }
 
   private build() {
@@ -123,27 +142,21 @@ export class Station {
     }
 
     const size = HALF_ROOM * 2;
-    this.box(size, 0.2, size, 0x3a4450, 0, -0.1, 0);
-    this.box(size, 0.2, size, 0x2a313b, 0, 4.1, 0);
-    for (let i = -6; i <= 6; i += 2) {
-      this.box(size, 0.01, 0.03, 0x2c343f, 0, 0.006, i);
-      this.box(0.03, 0.01, size, 0x2c343f, i, 0.007, 0);
-    }
+    this.add(new THREE.BoxGeometry(size, 0.2, size), floorMaterial(), 0, -0.1, 0);
+    this.add(new THREE.BoxGeometry(size, 0.2, size), ceilingMaterial(), 0, 4.1, 0);
+    const walls = wallMaterial('#667384');
+    const sides = wallMaterial('#5b6776');
     for (const side of [-1, 1]) {
-      this.box(size, 4, 0.2, 0x56616e, 0, 2, side * HALF_ROOM);
-      this.box(0.2, 4, size, 0x4c5764, side * HALF_ROOM, 2, 0);
+      this.add(new THREE.BoxGeometry(size, 4, 0.2), walls, 0, 2, side * HALF_ROOM);
+      // Turned instead of built thin along x, so the wall texture runs the right way.
+      this.add(new THREE.BoxGeometry(size, 4, 0.2), sides, side * HALF_ROOM, 2, 0).rotation.y = Math.PI / 2;
       this.cylinder(0.12, size, 0x6b7785, side * 7.7, 3.6, 0).rotation.x = Math.PI / 2;
       for (const x of [-7.8, 7.8]) this.box(0.4, 4, 0.4, 0x6b7785, x, 2, side * 7.8);
     }
-
-    // Windows onto space, with stars and a planet.
-    for (const x of [-4.5, 4.5]) {
-      this.box(3.4, 1.9, 0.08, 0x6b7785, x, 2.2, -7.86);
-      this.add(new THREE.PlaneGeometry(3.1, 1.6), this.glow(0x050912), x, 2.2, -7.81);
-      const stars = Array.from({ length: 40 }, () => new THREE.Vector3(x - 1.5 + Math.random() * 3, 1.45 + Math.random() * 1.5, -7.8));
-      this.scene.add(new THREE.Points(new THREE.BufferGeometry().setFromPoints(stars), new THREE.PointsMaterial({ color: 0xdfe8f0, size: 0.025 })));
-    }
-    this.add(new THREE.CircleGeometry(0.42, 32), this.glow(0x2f7fb0), 3.7, 2.35, -7.79);
+    this.animateRoom = dressRoom(this.scene);
+    this.marker.renderOrder = 10;
+    this.marker.visible = false;
+    this.scene.add(this.marker);
 
     // Airlock.
     this.box(2.2, 3.1, 0.2, 0x8d99a6, 0, 1.55, -7.85);
@@ -205,6 +218,7 @@ export class Station {
     }
     this.spots.push({ id: 'counter', label: 'Quầy phục vụ', position: new THREE.Vector3(0, EYE_HEIGHT, 4.6) });
     this.label('Quầy phục vụ', 0, 2.8, 5.2);
+    this.markerHeight.set('counter', 3.2);
 
     this.customer.position.set(0, 0, 6.3);
     this.dish.position.set(0.7, 1.16, 5.1);
@@ -258,6 +272,14 @@ export class Station {
     this.camera.lookAt(this.customer.position.x, 1.4, this.customer.position.z);
   }
 
+  /** Floats a marker over the place the current task needs. */
+  setGoal(id: SpotId | null) {
+    this.goal = id;
+    const spot = this.spots.find((s) => s.id === id);
+    this.marker.visible = spot !== undefined;
+    if (spot) this.marker.position.set(spot.position.x, this.markerHeight.get(spot.id)!, spot.position.z);
+  }
+
   /** The core dims as station energy runs out. */
   setEnergy(energy: number) {
     const level = 0.15 + (energy / 100) * 0.85;
@@ -286,6 +308,18 @@ export class Station {
 
   update(dt: number, canMove: boolean) {
     this.time += dt;
+    this.animateRoom(this.time);
+    this.controls.pointerSpeed = settings.look;
+    if (this.goal) {
+      this.marker.rotation.y += dt * 2;
+      this.marker.position.y = this.markerHeight.get(this.goal)! + Math.sin(this.time * 3) * 0.08;
+    }
+    if (this.reaction <= 0) {
+      // The customer watches the player and breathes while waiting.
+      const { x, z } = this.camera.position;
+      this.customer.rotation.y = Math.atan2(this.customer.position.x - x, this.customer.position.z - z);
+      this.customer.position.y = Math.sin(this.time * 2.2) * 0.02;
+    }
     this.hologram.rotation.y += dt;
     this.hologram.rotation.x += dt * 0.4;
     this.customer.rotation.z = Math.sin(this.time * 1.6) * 0.025;
@@ -310,7 +344,18 @@ export class Station {
       const p = this.camera.position;
       p.x = THREE.MathUtils.clamp(p.x, -limit, limit);
       // The counter keeps the player on their own side of it.
-      p.z = THREE.MathUtils.clamp(p.z, -limit, Math.abs(p.x) < 2.8 ? 4.4 : limit);
+      // Stop short of the airlock door so it does not fill the whole view.
+      p.z = THREE.MathUtils.clamp(p.z, Math.abs(p.x) < 1.6 ? -6.7 : -limit, Math.abs(p.x) < 2.8 ? 4.4 : limit);
+      for (const [x, z, halfW, halfD] of SOLIDS) {
+        const dx = p.x - x;
+        const dz = p.z - z;
+        const overX = halfW - Math.abs(dx);
+        const overZ = halfD - Math.abs(dz);
+        if (overX <= 0 || overZ <= 0) continue;
+        // Leave by the nearer side so the player slides along the furniture.
+        if (overX < overZ) p.x += Math.sign(dx) * overX;
+        else p.z += Math.sign(dz) * overZ;
+      }
     }
     this.renderer.render(this.scene, this.camera);
   }
